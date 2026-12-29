@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agents.workspace</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="scene" aria-label="3D office. Use the room buttons and the work board if you can't use a mouse."></canvas>
+<header>
+  <h1>agents.workspace</h1>
+  <nav aria-label="Rooms">
+    <button data-room="entrance">Entrance</button><button data-room="office">Office</button><button data-room="meeting">Meeting room</button><button data-room="rest">Break room</button>
+  </nav>
+  <div class="actions"><button id="meeting-toggle">Call a meeting</button><button id="mute" aria-pressed="false">Mute voices</button><button id="dash-open">Dashboard</button><button id="history-open">History</button><button class="primary" id="board-open">Work board</button></div>
+  <section id="notices" aria-label="Notifications" aria-live="polite" hidden></section>
+</header>
+<div id="hint" hidden></div>
+<div id="subtitle" role="log" aria-live="polite"></div>
+<form id="talk" hidden>
+  <b id="talk-to"></b>
+  <button type="button" id="mic">Speak</button>
+  <input name="text" autocomplete="off" aria-label="Your message" placeholder="or type here">
+  <button class="primary">Send</button>
+  <button type="button" id="talk-praise">Well done</button>
+  <button type="button" id="talk-work">See their work</button>
+  <button type="button" id="talk-end">Leave</button>
+</form>
+<div id="proposal" hidden><p></p><div class="actions"><button class="primary" id="proposal-yes">Yes, start</button><button id="proposal-no">No</button></div></div>
+<div id="me" role="group" aria-label="Your character" hidden><button id="sit">Sit down</button><button id="present-open">Present</button><button id="view">Look through my eyes</button></div>
+<div id="slides" hidden role="group" aria-label="Your presentation"><button id="slide-back">Back</button><b id="slide-count"></b><button class="primary" id="slide-next">Next slide</button><button id="slide-end">End presentation</button></div>
+<div id="hands" hidden role="group" aria-label="Who may speak?"></div>
+<section id="welcome">
+  <h2>Welcome to your office</h2>
+  <p>Walk with <b>W A S D</b> or the arrow keys. You can also point at the floor: an arrow shows the way, and a <b>double-click</b> walks you there. Turn the arrow with the <b>mouse wheel</b>, or with <b>Q</b> and <b>R</b>. Drag to look around. Press <b>C</b> near a chair to sit, and <b>V</b> to change the view. Click a person to talk, or click a screen to see their work. <b>Double-click someone's head</b> to say well done.</p>
+  <button class="primary" id="enter">Enter the office</button>
+  <p class="hint" id="voice-note"></p>
+</section>
+<div id="board" hidden>
+<div class="boardhead"><h2>Work board</h2><p id="ai" class="hint"></p><button id="board-close">Close</button></div>
+<main>
+  <aside>
+    <button class="primary" id="new-job">Give new work</button>
+    <form id="news">
+      <h2>Daily AI news</h2>
+      <label class="check"><input type="checkbox" name="enabled"> Every day at <input type="time" name="time" required aria-label="Report time"></label>
+      <p class="hint" id="news-hint"></p>
+      <button type="button" id="news-now">Make today's report now</button>
+    </form>
+    <div id="team-box"><h2>Team</h2><div id="team"></div></div>
+    <h2>Work</h2>
+    <nav id="jobs"></nav>
+  </aside>
+  <article id="job"></article>
+</main>
+</div>
+
+<section id="dash" class="cover" hidden aria-label="Team dashboard">
+  <div class="boardhead"><h2>Team dashboard</h2><p class="hint" id="dash-since"></p><button data-close-cover>Close</button></div>
+  <div class="coverbody" id="dash-body"></div>
+</section>
+<section id="computer" class="cover" hidden aria-label="Agent's computer">
+  <div class="boardhead"><span id="pc-face"></span><h2 id="pc-name"></h2><p id="pc-now" class="hint" aria-live="polite"></p><button id="pc-talk">Talk</button><button data-close-cover>Leave the computer</button></div>
+  <main><aside><h2>Work on this computer</h2><nav id="pc-files"></nav></aside></main>
+</section>
+
+<dialog id="job-dialog"><form method="dialog" id="job-form">
+  <h2>Give new work</h2>
+  <fieldset class="tabs">
+    <legend class="sr">Type of work</legend>
+    <label><input type="radio" name="kind" value="paper" checked><span>Read a paper</span></label>
+    <label><input type="radio" name="kind" value="resume"><span>Check my resume</span></label>
+    <label><input type="radio" name="kind" value="custom"><span>Something else</span></label>
+  </fieldset>
+  <label data-for="custom">What should they do?<textarea name="instructions" rows="4" placeholder="Read this text and help me understand it"></textarea></label>
+  <label data-for="custom">Who should do it?<select name="agentId"></select></label>
+  <label data-for="custom">Use a teammate's finished file<select name="from"></select></label>
+  <label data-for="resume">Job description<textarea name="jobText" rows="6" placeholder="Paste the full job description"></textarea></label>
+  <label><span id="file-label"></span><input type="file" name="file" accept=".pdf,.txt,.md"></label>
+  <label>Or paste the text<textarea name="pasted" rows="4"></textarea></label>
+  <p class="error" role="alert"></p>
+  <menu><button type="button" data-close>Cancel</button><button type="submit" class="primary">Start work</button></menu>
+</form></dialog>
+
+<dialog id="present-dialog"><form method="dialog" id="present-form">
+  <h2>Give a presentation</h2>
+  <label>Title<input name="title" maxlength="90" required placeholder="What will you present?"></label>
+  <label>Use finished work<select name="from"></select></label>
+  <label>Or write your own slides<textarea name="text" rows="7" placeholder="# First slide&#10;- One point&#10;- Another point&#10;&#10;# Second slide&#10;- One more point"></textarea></label>
+  <p class="hint">Each heading that starts with # becomes a slide. Your team joins you in the meeting room.</p>
+  <p class="error" role="alert"></p>
+  <menu><button type="button" data-close>Cancel</button><button type="submit" class="primary">Start presenting</button></menu>
+</form></dialog>
+
+<dialog id="history-dialog"><form method="dialog"><h2>What was said</h2><div id="history-lines"></div><menu><button class="primary">Close</button></menu></form></dialog>
+
+<dialog id="agent-dialog"><form method="dialog" id="agent-form">
+  <h2>Add an agent</h2>
+  <label>Name<input name="name" maxlength="24" required></label>
+  <label>Role<select name="role">
+    <option value="researcher">Researcher: reads and collects</option>
+    <option value="reviewer">Reviewer: finds problems</option>
+    <option value="planner">Planner: explains and plans</option>
+  </select></label>
+  <label>Look and voice<select name="look">
+    <option value="3">Woman, short light hair, glasses</option><option value="4">Man, short hair, beard</option><option value="0">Woman, hair bun, glasses</option><option value="1">Man, messy black hair, glasses</option><option value="2">Woman, long brown hair</option>
+  </select></label>
+  <label>Specialty (optional)<textarea name="specialty" rows="3" maxlength="400" placeholder="Machine learning papers, explained with everyday examples"></textarea></label>
+  <p class="error" role="alert"></p>
+  <menu><button type="button" data-close>Cancel</button><button type="submit" class="primary">Add agent</button></menu>
+</form></dialog>
+<div id="toast" role="status"></div>
+<script type="importmap">{"imports":{"three":"/vendor/build/three.module.js","three/addons/":"/vendor/examples/jsm/"}}</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
