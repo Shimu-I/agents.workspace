@@ -42,6 +42,8 @@ export async function convert(desk: Desk): Promise<string> {
     const flush = () => { if (para) md += `${para}\n\n`; para = ""; };
     for (const l of kept) {
       const heading = l.text.length < 110 && /[A-Za-z]{3}/.test(l.text) && (l.size > body * 1.12 || /^(\d+(\.\d+)*\.?\s+[A-Z][\w ,:-]{2,60}|abstract|introduction|references|conclusions?|acknowledge?ments)$/i.test(l.text));
+      // A long heading can wrap over two lines. Join them again.
+      if (heading && !para && /^[a-z]/.test(l.text) && /^#{2,3} .+\n\n$/.test(md.slice(md.lastIndexOf("\n#") + 1))) { md = `${md.trimEnd()} ${l.text}\n\n`; continue; }
       if (heading) { flush(); md += `${l.size > body * 1.45 ? "##" : "###"} ${l.text}\n\n`; }
       else if (/^([•▪–-]|\d+[.)]|\[\d+\])\s/.test(l.text)) { flush(); para = l.text.replace(/^[•▪–]/, "-"); }
       else para = para.endsWith("-") && /^[a-z]/.test(l.text) ? para.slice(0, -1) + l.text : `${para} ${l.text}`.trim();

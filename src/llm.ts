@@ -18,6 +18,8 @@ export interface Ask {
   onTurn?: () => void;
   /** Conversation goes ahead of queued work, so talking stays quick. */
   urgent?: boolean;
+  /** Quiet work, such as reading new books. It steps aside as soon as you talk to someone, and tries again later. */
+  background?: boolean;
   /** Stops the answer when you interrupt. */
   signal?: AbortSignal;
   /** Most words to write. Short limits keep conversation quick. */
@@ -27,17 +29,22 @@ export interface Ask {
 // A laptop can only run one local model request at a time; Claude can run several.
 let free = provider === "claude" ? 5 : 1;
 const waiting: (() => void)[] = [];
+let quiet: AbortController | undefined;
 
 export async function ask(req: Ask): Promise<string> {
+  if (req.urgent && free === 0) quiet?.abort();
   if (free > 0) free--;
   else await new Promise<void>((resolve) => { if (req.urgent) waiting.unshift(resolve); else waiting.push(resolve); });
   try {
     req.signal?.throwIfAborted();
+    const mine = req.background ? (quiet = new AbortController()) : undefined;
+    if (mine) req = { ...req, signal: mine.signal };
     req.onTurn?.();
     const text = provider === "claude" ? await askClaude(req) : await askOllama(req);
     if (!text.trim()) throw new Error("The AI returned an empty answer. Try again.");
     return text.trim();
   } finally {
+    if (req.background) quiet = undefined;
     const next = waiting.shift();
     if (next) next();
     else free++;

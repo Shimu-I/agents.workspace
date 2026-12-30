@@ -132,6 +132,18 @@ export function checkDay(here: boolean) {
   if (!state.daily.enabled || !here || state.daily.lastRun === today || time < state.daily.time) return false;
   state.daily.lastRun = today; tellDay(); return true;
 }
+/** Is it break time now? */
+export function onBreak() {
+  const r = state.rest, now = new Date(); if ((r.until ?? 0) > now.getTime()) return true;
+  if (!r.enabled || r.skip === day(now)) return false;
+  const [h, m] = r.time.split(":").map(Number), start = new Date(now).setHours(h!, m!, 0, 0); return now.getTime() >= start && now.getTime() < start + r.minutes * 60_000;
+}
+let resting = onBreak();
+/** Tell everyone when the break starts and ends. */
+export function checkBreak() {
+  const on = onBreak(); if (on === resting) return; resting = on;
+  say(assistant.id, on ? "It is break time. Please enjoy a coffee or a good book." : "The break is over. Thank you, everyone. Back to our desks, please.");
+}
 export function startWatching() {
   const model = () => void checkModel().then(look), files = () => void checkCode().catch((e) => crash(e, "server"));
   setTimeout(() => { model(); files(); }, 1500); setInterval(model, 60_000); setInterval(files, 15_000); setInterval(look, 10_000);

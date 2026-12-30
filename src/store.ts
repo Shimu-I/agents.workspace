@@ -32,6 +32,8 @@ export interface State {
   news: { enabled: boolean; time: string; lastRun: string; weekly?: { enabled: boolean; day: number; topics: string; sites: string; lastRun: string } };
   /** When your assistant tells you what everyone did today. */
   daily: { enabled: boolean; time: string; lastRun: string };
+  /** The break, set only by you. "until" is a break you started by hand; "skip" is a day you ended it early. */
+  rest: { enabled: boolean; time: string; minutes: number; until?: number; skip?: string };
   /** Links already used in a report, so tomorrow's report has new stories. */
   reported: string[];
 }
@@ -48,10 +50,10 @@ export const state: State = fs.existsSync(stateFile)
         { id: "a2", name: "Robert", role: "reviewer", specialty: "", look: 1 },
         { id: "a3", name: "Dalia", role: "planner", specialty: "", look: 2 },
       ],
-      jobs: [], work: [], news: { enabled: true, time: "08:00", lastRun: "" }, daily: { enabled: true, time: "18:00", lastRun: "" }, reported: [],
+      jobs: [], work: [], news: { enabled: true, time: "08:00", lastRun: "" }, daily: { enabled: true, time: "18:00", lastRun: "" }, rest: { enabled: false, time: "13:00", minutes: 30 }, reported: [],
     };
 
-state.work ??= []; state.daily ??= { enabled: true, time: "18:00", lastRun: "" }; // files saved by an older version
+state.rest ??= { enabled: false, time: "13:00", minutes: 30 }; state.work ??= []; state.daily ??= { enabled: true, time: "18:00", lastRun: "" }; // files saved by an older version
 state.agents = [...state.agents.filter((a) => !a.room), ...staff];
 /** The team office: the people you hire, call to meetings and give free tasks. */
 export const core = () => state.agents.filter((a) => !a.room);

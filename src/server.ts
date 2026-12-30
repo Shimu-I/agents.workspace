@@ -2,8 +2,9 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { askAssistant, checkDay, crash, dailyReport, problems, solved, startWatching, tellDay } from "./assistant.ts";
+import { checkBreak, onBreak, askAssistant, checkDay, crash, dailyReport, problems, solved, startWatching, tellDay } from "./assistant.ts";
 import { library } from "./library.ts";
+import { bookFile, openBook, putBook, readMore, shelves, tend, visits } from "./shelf.ts";
 import { assistant, rooms } from "./teams.ts";
 import { createJob, isBusy, isRunning, runJob } from "./engine.ts";
 import { model, provider, warmUp } from "./llm.ts";
@@ -198,11 +199,27 @@ const actions: Record<string, (body: any) => unknown> = {
     if (b.weekly) { const topics = text(b.weekly.topics, 300); need(!b.weekly.enabled || topics, "Write the topics for the weekly newsletter."); state.news.weekly = { enabled: Boolean(b.weekly.enabled), day: Math.min(6, Math.max(0, Number(b.weekly.day) | 0)), topics, sites: text(b.weekly.sites, 200), lastRun: state.news.weekly?.lastRun ?? "" }; }
   },
   /** Your assistant: when she tells the summary, and the problems you solved. */
+  /** Break time. Only you decide it. */
+  "/api/break"(b) {
+    if (b.now === true) { state.rest.until = Date.now() + state.rest.minutes * 60_000; delete state.rest.skip; }
+    else if (b.now === false) { delete state.rest.until; state.rest.skip = new Date().toLocaleDateString("en-CA"); }
+    else { need(/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time), "Pick a valid time."); const minutes = Math.min(120, Math.max(5, Number(b.minutes) | 0)); if (b.time !== state.rest.time || Boolean(b.enabled) !== state.rest.enabled) delete state.rest.skip; state.rest = { ...state.rest, enabled: Boolean(b.enabled), time: b.time, minutes }; }
+    checkBreak();
+  },
   "/api/daily"(b) {
     if (b.tell) return tellDay();
     need(/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time), "Pick a valid time.");
     state.daily = { enabled: Boolean(b.enabled), time: b.time, lastRun: b.time > new Date().toTimeString().slice(0, 5) ? "" : state.daily.lastRun };
   },
+  /** Your own library: add a book or an idea, or ask Rose to read more. */
+  "/api/books"(b) {
+    if (b.idea) { const title = text(b.title, 100), idea = text(b.idea, 100_000); need(title && idea, "Write a title and your idea."); return { id: putBook(text(b.section, 20) || "ideas", `${title}.md`, Buffer.from(`# ${title}\n\n${idea}\n`)) }; }
+    const name = text(b.file?.name, 200), data = Buffer.from(String(b.file?.data ?? ""), "base64");
+    need(name && data.length, "Choose a file first."); need(/\.(pdf|md|txt|csv)$/i.test(name), "Use a PDF, .md, .txt or .csv file.");
+    need(!/\.pdf$/i.test(name) || data.subarray(0, 5).toString() === "%PDF-", "This is not a real PDF file.");
+    return { id: putBook(text(b.section, 20), name, data) };
+  },
+  "/api/read"(b) { readMore(text(b.id, 40), b.more ? "more" : "summary"); },
   "/api/solved"(b) { solved(text(b.key, 500)); },
   /** The page tells us about its own mistakes, so your assistant can show them. */
   "/api/crash"(b) { crash(text(b.message, 400) || "Unknown error", "page", b.file ? { file: text(b.file, 200), line: Number(b.line) | 0 } : undefined, Number(b.loaded) || undefined); },
@@ -235,10 +252,16 @@ http.createServer(async (req, res) => {
     }
     if (url.pathname === "/api/state") {
       lastSeen = Date.now();
-      return send(200, { agents: state.agents.map((a) => ({ ...a, busy: isBusy(a.id) })), jobs: state.jobs.map((j) => ({ ...j, running: isRunning(j.id) })), news: state.news, daily: state.daily, rooms, assistant: { ...assistant, screen: { problems: problems().filter((p) => p.level === "problem").length } }, problems: problems(), maxAgents: MAX_AGENTS, ai: { provider, model }, emailReady, speech, meeting: meeting.active });
+      return send(200, { agents: state.agents.map((a) => ({ ...a, busy: isBusy(a.id) })), jobs: state.jobs.map((j) => ({ ...j, running: isRunning(j.id) })), news: state.news, daily: state.daily, rest: state.rest, onBreak: onBreak(), rooms, assistant: { ...assistant, screen: { problems: problems().filter((p) => p.level === "problem").length } }, problems: problems(), shelf: shelves(), visits: Object.fromEntries(Object.entries(visits).filter(([, v]) => Date.now() - v.at < 45_000)), maxAgents: MAX_AGENTS, ai: { provider, model }, emailReady, speech, meeting: meeting.active });
     }
     if (url.pathname === "/api/team") return send(200, { ...teamReport(), today: dailyReport() });
     if (url.pathname === "/api/library") return send(200, library((url.searchParams.get("q") ?? "").slice(0, 100)));
+    if (url.pathname === "/api/book") { const book = openBook(url.searchParams.get("id") ?? ""); return send(book ? 200 : 404, book ?? { error: "This book is not in the library anymore." }); }
+    if (url.pathname === "/api/bookfile") {
+      const f = bookFile(url.searchParams.get("id") ?? ""); if (!f || !fs.existsSync(f)) return send(404, { error: "Not found" });
+      res.writeHead(200, { "content-type": /\.pdf$/i.test(f) ? "application/pdf" : "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      return void fs.createReadStream(f).pipe(res);
+    }
     if (url.pathname === "/api/history") return send(200, conversations.slice(-1000));
     if (url.pathname.startsWith("/vendor/")) {
       const root = path.resolve("node_modules/three");
@@ -276,8 +299,11 @@ function checkWeekly() {
 process.on("uncaughtException", (e: NodeJS.ErrnoException) => { console.error(e); if (e.code === "EADDRINUSE") process.exit(1); crash(e, "server"); });
 process.on("unhandledRejection", (e) => { console.error(e); crash(e, "server"); });
 startWatching();
+setInterval(checkBreak, 5000);
 setInterval(() => { if (checkDay(Date.now() - lastSeen < 6000)) save(); }, 5000);
 warmUp();
+const look = () => void tend().catch((e) => crash(e, "server"));
+setTimeout(look, 4000); setInterval(look, 15_000);
 setInterval(checkWeekly, 30_000);
 setInterval(checkDaily, 30_000);
 checkDaily();

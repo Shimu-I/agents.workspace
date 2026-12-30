@@ -5,6 +5,7 @@ import { TooMuch } from "./talk.ts";
 import type { Desk } from "./engine.ts";
 import { filePath, type Job, type Role } from "./store.ts";
 import { convert, summarise, verify } from "./documents.ts";
+import { fetchBook, lookUp, quote } from "./shelf.ts";
 import { abstracts, findPapers, review } from "./research.ts";
 import { collectNews, pickNews, writeNews } from "./news.ts";
 
@@ -158,7 +159,10 @@ export const workflows: Record<Job["kind"], Work[]> = {
         if (provider === "ollama" && text.length > inputBudget && !desk.job.light) {
           throw new TooMuch("I'm sorry, this file is too long for me to read in one go, and I don't want to miss parts of it. May I work on just the first part instead?");
         }
-        return desk.ask(`Your task from your manager:\n${desk.job.instructions}${text ? `\n\n${material("file", desk.fit(text))}` : ""}`);
+        // First a walk to the library: is there something in your own books about this?
+        const found = text.length > inputBudget * 0.8 ? [] : lookUp(`${desk.job.title} ${desk.job.instructions}`, 4, desk.job.id);
+        if (found.length) { fetchBook(desk.step.agentId!, found[0]); desk.note(`Looked in your library: ${[...new Set(found.map((f) => f.title))].join(", ")}.`); }
+        return desk.ask(`Your task from your manager:\n${desk.job.instructions}${text ? `\n\n${material("file", desk.fit(text, 0.8))}` : ""}${quote(found)}`);
       },
     },
   ],
