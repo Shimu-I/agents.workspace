@@ -21,12 +21,14 @@ Every change and new idea goes here, newest day first.
 - Research team: finds papers, notes the abstracts, and writes a literature review with real references. Tables open in Google Sheets.
 - Newsroom team: news on my own topics, checked with the original page. Also a weekly newsletter.
 - Library: every finished document in one place, with search, topics, sources and copies marked.
+- Grace, my personal assistant: finds problems in the code, the AI model, the work and the page, and says which file and line. She also tells me what everyone did today.
 
 ### Fixed
 
 - Mouths floated in front of the face. The mouth was a flat piece on a round face. It now follows the curve.
 - Hands were in strange places. The arms used fixed angles, so the hands ended in the air. Now each hand goes to a real place: the table, the lap, a cup or a book.
 - Arms disappeared while reading. One number was missing in the first moment, so the arm position could not be calculated.
+- Grace found her first real mistake in our own code: people on their way to a desk had no seat yet. Fixed.
 
 ## 2026-12-30
 

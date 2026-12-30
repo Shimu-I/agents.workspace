@@ -2,16 +2,19 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { askAssistant, checkDay, crash, dailyReport, problems, solved, startWatching, tellDay } from "./assistant.ts";
+import { library } from "./library.ts";
+import { assistant, rooms } from "./teams.ts";
 import { createJob, isBusy, isRunning, runJob } from "./engine.ts";
 import { model, provider, warmUp } from "./llm.ts";
 import { logWork, teamReport } from "./performance.ts";
-import { emailReady, sendNote, sendReport } from "./report.ts";
-import { appreciate, giveTurn, meeting, say, showSlide, speech, talk } from "./talk.ts";
-import { MAX_AGENTS, conversations, record, filePath, hasFile, readFile, roles, save, state, writeFile, type Job, type Role } from "./store.ts";
+import { emailReady, sendFiles, sendNote, sendReport } from "./report.ts";
+import { appreciate, callIn, giveTurn, meeting, presentSlide, say, shakeHands, showSlide, speech, talk } from "./talk.ts";
+import { MAX_AGENTS, core, conversations, record, filePath, hasFile, readFile, roles, save, state, writeFile, type Job, type Role } from "./store.ts";
 
 const port = Number(process.env.PORT || 4310);
 const hosts = [`localhost:${port}`, `127.0.0.1:${port}`];
-const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".pdf": "application/pdf", ".md": "text/plain", ".txt": "text/plain" };
+const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".pdf": "application/pdf", ".md": "text/plain", ".txt": "text/plain", ".csv": "text/csv" };
 
 class UserError extends Error {}
 const need = (ok: unknown, message: string): void => { if (!ok) throw new UserError(message); };
@@ -26,7 +29,12 @@ function findJob(id: unknown): Job {
 
 async function email(job: Job) {
   try {
-    await sendReport(JSON.parse(readFile(job.id, "report.json")), fs.readFileSync(filePath(job.id, "report.pdf")));
+    const read = (name: string) => fs.readFileSync(filePath(job.id, name));
+    if (job.kind === "news") await sendReport(JSON.parse(readFile(job.id, "report.json")), read("report.pdf"));
+    else {
+      const names = job.kind === "document" ? ["input.pdf", "document.md", "sections.md", "report.pdf"] : ["papers.csv", "abstracts.csv", "report.pdf"];
+      await sendFiles(job.title, `Hello,\n\n${job.title} is finished and approved. The files are attached.\n\nKind regards,\n${job.steps.at(-1)?.agentName ?? "Your team"}`, names.filter((n) => hasFile(job.id, n)).map((n) => ({ filename: n === "input.pdf" ? "original.pdf" : n, content: read(n) })));
+    }
     job.email = `Emailed at ${new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
   } catch (err) {
     job.email = `Email failed: ${err instanceof Error ? err.message : err}`;
@@ -47,15 +55,16 @@ async function start(job: Job, from = 0) {
     .catch((err) => { job.email = `Email failed: ${err.message}`; });
 }
 
-function startNews(daily: boolean) {
-  const job = createJob({ kind: "news", title: `AI news, ${today()}`, daily });
+function startNews(daily: boolean, own?: Pick<Job, "topics" | "sites" | "days">) {
+  const first = own?.topics?.split(/[,\n]/)[0]?.trim().slice(0, 50);
+  const job = createJob({ kind: "news", title: `${!first ? "AI news" : own?.days === 7 ? `Weekly news: ${first}` : `News: ${first}`}, ${today()}`, daily, ...own });
   void start(job).then(() => { if (daily && emailReady && job.steps.every((s) => s.status === "done")) return email(job); });
   return job;
 }
 
 const actions: Record<string, (body: any) => unknown> = {
   "/api/agents"(b) {
-    need(state.agents.length < MAX_AGENTS, `The office has room for ${MAX_AGENTS} agents.`);
+    need(core().length < MAX_AGENTS, `The office has room for ${MAX_AGENTS} agents.`);
     const name = text(b.name, 24);
     need(name, "Give the agent a name.");
     need(roles.includes(b.role), "Pick a role.");
@@ -63,19 +72,21 @@ const actions: Record<string, (body: any) => unknown> = {
   },
   "/api/agents/remove"(b) {
     need(!isBusy(b.id), "This agent is working. Wait until they finish.");
-    need(state.agents.length > 1, "Keep at least one agent.");
+    need(!state.agents.find((a) => a.id === b.id)?.room, "Department staff always stay in their room.");
+    need(core().length > 1, "Keep at least one agent.");
     state.agents = state.agents.filter((a) => a.id !== b.id);
   },
   "/api/jobs"(b) {
-    if (b.kind === "news") return { id: startNews(false).id };
-    need(["paper", "resume", "custom"].includes(b.kind), "Unknown job type.");
+    if (b.kind === "news") { const topics = text(b.topics, 300); return { id: startNews(false, topics ? { topics, sites: text(b.sites, 200), days: b.days === 7 ? 7 : 2 } : undefined).id }; }
+    need(["paper", "resume", "custom", "document", "research"].includes(b.kind), "Unknown job type.");
     const file = b.file as { name: string; data: string } | undefined;
     const instructions = text(b.instructions, 8000);
     const jobText = text(b.jobText, 40_000);
     const pasted = typeof b.pasted === "string" ? b.pasted.trim() : "";
     need(b.kind !== "custom" || instructions, "Write what the agent should do.");
+    need(b.kind !== "research" || instructions, "Write the topic first.");
     need(b.kind !== "resume" || jobText, "Paste the job description.");
-    need(b.kind === "custom" || file || pasted, "Add a file or paste the text.");
+    need(["custom", "research"].includes(b.kind) || file || pasted, "Add a file or paste the text.");
     let content: Buffer | string = pasted, ext = "txt";
     if (file) {
       content = Buffer.from(file.data, "base64");
@@ -85,9 +96,9 @@ const actions: Record<string, (body: any) => unknown> = {
       need(hasFile(b.from.job, b.from.output), "That teammate's file is missing.");
       content = readFile(b.from.job, b.from.output);
     }
-    const fallback = { paper: "Paper", resume: "Resume review", custom: instructions.length > 70 ? `${instructions.slice(0, 70).replace(/\s+\S*$/, "")}...` : instructions }[b.kind as "paper"];
+    const fallback = { document: "Document", research: `Papers about ${instructions.slice(0, 70)}`, paper: "Paper", resume: "Resume review", custom: instructions.length > 70 ? `${instructions.slice(0, 70).replace(/\s+\S*$/, "")}...` : instructions }[b.kind as "paper"];
     const agent = b.kind === "custom" ? state.agents.find((a) => a.id === b.agentId) : undefined;
-    const job = createJob({ kind: b.kind, title: b.kind === "custom" ? fallback : file?.name.slice(0, 80) || fallback, instructions }, agent?.id);
+    const job = createJob({ kind: b.kind, title: b.kind === "custom" || b.kind === "research" ? fallback : file?.name.slice(0, 80) || fallback, instructions }, agent?.id);
     if (content.length) writeFile(job.id, `input.${ext}`, content);
     if (jobText) writeFile(job.id, "job.txt", jobText);
     void start(job);
@@ -120,11 +131,13 @@ const actions: Record<string, (body: any) => unknown> = {
     const job = findJob(b.job);
     need(emailReady, "Email is not set up yet. Fill in the email lines in the .env file, then restart.");
     need(!isRunning(job.id) && hasFile(job.id, "report.pdf"), "The report isn't ready yet.");
+    need(job.kind === "news" || job.steps.at(-1)?.status === "approved", "Approve the report first, then I can send it.");
     await email(job);
   },
   "/api/talk"(b) {
     const words = text(b.text, 1000);
     need(words, "Say or type something first.");
+    if (b.agentId === assistant.id) return askAssistant(words).then(() => ({}));
     const agent = state.agents.find((a) => a.id === b.agentId);
     need(agent || meeting.active, "Walk up to someone first, or call a meeting.");
     return talk(words, agent);
@@ -138,9 +151,23 @@ const actions: Record<string, (body: any) => unknown> = {
   },
   "/api/slide"(b) {
     need(meeting.active, "There is no meeting now.");
-    showSlide(text(b.title, 120), text(b.text, 700));
+    const agent = state.agents.find((a) => a.id === b.agentId);
+    if (agent) presentSlide(agent, text(b.title, 120), text(b.text, 700), Number(b.n) | 0, Number(b.total) | 0);
+    else showSlide(text(b.title, 120), text(b.text, 700));
+  },
+  "/api/call"(b) {
+    const agents = state.agents.filter((a) => Array.isArray(b.ids) && b.ids.includes(a.id));
+    need(agents.length, "That agent is not here anymore.");
+    callIn(agents, Boolean(b.on));
+  },
+  "/api/shake"(b) {
+    if (b.agentId === assistant.id) return say(assistant.id, "It is my pleasure to help you.", "talk");
+    const agent = state.agents.find((a) => a.id === b.agentId);
+    if (!agent) throw new UserError("That agent is not here anymore.");
+    shakeHands(agent);
   },
   "/api/appreciate"(b) {
+    if (b.agentId === assistant.id) { record({ who: "Manager", agentId: assistant.id, room: "talk", text: "Well done! I appreciate your work." }); return say(assistant.id, "Thank you! I am always happy to help you.", "talk"); }
     const agent = state.agents.find((a) => a.id === b.agentId);
     if (!agent) throw new UserError("That agent is not here anymore.");
     logWork({ agentId: agent.id, title: "Your appreciation", task: "thanks: Well done", result: "appreciated" });
@@ -149,16 +176,16 @@ const actions: Record<string, (body: any) => unknown> = {
   /** Keeps short answers such as "yes" in the history when the page handles them itself. */
   "/api/said"(b) {
     const words = text(b.text, 1000);
-    if (words) record({ who: "Manager", agentId: state.agents.find((a) => a.id === b.agentId)?.id, room: "talk", text: words });
+    if (words) record({ who: "Manager", agentId: b.agentId === assistant.id ? assistant.id : state.agents.find((a) => a.id === b.agentId)?.id, room: "talk", text: words });
   },
   "/api/meeting"(b) {
     if (b.action === "start" && !meeting.active) {
       meeting.active = true; meeting.lines.length = 0;
-      say(state.agents[0]!.id, "We are coming to the meeting room.", "meeting");
+      say(core()[0]!.id, "We are coming to the meeting room.", "meeting");
     } else if (b.action === "end" && meeting.active) {
       meeting.active = false;
       if (!meeting.lines.length) return;
-      const planner = state.agents.find((a) => a.role === "planner") ?? state.agents[0]!;
+      const planner = core().find((a) => a.role === "planner") ?? core()[0]!;
       const job = createJob({ kind: "custom", title: `Meeting notes, ${today()}`, instructions: "Write short meeting notes from this conversation. Use these headings:\n## What we discussed\n## What we decided\n## Tasks (who does what)\n## Problems and limits\nOnly include what was really said." }, planner.id);
       writeFile(job.id, "input.txt", meeting.lines.join("\n"));
       void start(job);
@@ -168,7 +195,17 @@ const actions: Record<string, (body: any) => unknown> = {
   "/api/news"(b) {
     need(/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time), "Pick a valid time.");
     state.news = { ...state.news, enabled: Boolean(b.enabled), time: b.time };
+    if (b.weekly) { const topics = text(b.weekly.topics, 300); need(!b.weekly.enabled || topics, "Write the topics for the weekly newsletter."); state.news.weekly = { enabled: Boolean(b.weekly.enabled), day: Math.min(6, Math.max(0, Number(b.weekly.day) | 0)), topics, sites: text(b.weekly.sites, 200), lastRun: state.news.weekly?.lastRun ?? "" }; }
   },
+  /** Your assistant: when she tells the summary, and the problems you solved. */
+  "/api/daily"(b) {
+    if (b.tell) return tellDay();
+    need(/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time), "Pick a valid time.");
+    state.daily = { enabled: Boolean(b.enabled), time: b.time, lastRun: b.time > new Date().toTimeString().slice(0, 5) ? "" : state.daily.lastRun };
+  },
+  "/api/solved"(b) { solved(text(b.key, 500)); },
+  /** The page tells us about its own mistakes, so your assistant can show them. */
+  "/api/crash"(b) { crash(text(b.message, 400) || "Unknown error", "page", b.file ? { file: text(b.file, 200), line: Number(b.line) | 0 } : undefined, Number(b.loaded) || undefined); },
 };
 
 async function readBody(req: http.IncomingMessage) {
@@ -198,9 +235,10 @@ http.createServer(async (req, res) => {
     }
     if (url.pathname === "/api/state") {
       lastSeen = Date.now();
-      return send(200, { agents: state.agents.map((a) => ({ ...a, busy: isBusy(a.id) })), jobs: state.jobs.map((j) => ({ ...j, running: isRunning(j.id) })), news: state.news, maxAgents: MAX_AGENTS, ai: { provider, model }, emailReady, speech, meeting: meeting.active });
+      return send(200, { agents: state.agents.map((a) => ({ ...a, busy: isBusy(a.id) })), jobs: state.jobs.map((j) => ({ ...j, running: isRunning(j.id) })), news: state.news, daily: state.daily, rooms, assistant: { ...assistant, screen: { problems: problems().filter((p) => p.level === "problem").length } }, problems: problems(), maxAgents: MAX_AGENTS, ai: { provider, model }, emailReady, speech, meeting: meeting.active });
     }
-    if (url.pathname === "/api/team") return send(200, teamReport());
+    if (url.pathname === "/api/team") return send(200, { ...teamReport(), today: dailyReport() });
+    if (url.pathname === "/api/library") return send(200, library((url.searchParams.get("q") ?? "").slice(0, 100)));
     if (url.pathname === "/api/history") return send(200, conversations.slice(-1000));
     if (url.pathname.startsWith("/vendor/")) {
       const root = path.resolve("node_modules/three");
@@ -216,7 +254,7 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { "content-type": `${types[path.extname(file)] ?? "application/octet-stream"}; charset=utf-8`, "cache-control": "no-store", "x-content-type-options": "nosniff" });
     fs.createReadStream(file).pipe(res);
   } catch (err) {
-    if (!(err instanceof UserError)) console.error(err);
+    if (!(err instanceof UserError)) { console.error(err); crash(err, "server"); }
     send(err instanceof UserError ? 400 : 500, { error: err instanceof Error ? err.message : "Something went wrong" });
   }
 }).listen(port, "127.0.0.1", () => console.log(`Office open at http://localhost:${port} (AI: ${provider}, ${model})`));
@@ -228,6 +266,18 @@ function checkDaily() {
   state.news.lastRun = today();
   startNews(true);
 }
+/** The weekly newsletter, on your chosen day at the same time as the daily news. */
+function checkWeekly() {
+  const w = state.news.weekly;
+  if (!w?.enabled || new Date().getDay() !== w.day || w.lastRun === today() || new Date().toTimeString().slice(0, 5) < state.news.time) return;
+  w.lastRun = today(); startNews(true, { topics: w.topics, sites: w.sites, days: 7 });
+}
+// A mistake in one place must not close the whole office. Your assistant reports it instead.
+process.on("uncaughtException", (e: NodeJS.ErrnoException) => { console.error(e); if (e.code === "EADDRINUSE") process.exit(1); crash(e, "server"); });
+process.on("unhandledRejection", (e) => { console.error(e); crash(e, "server"); });
+startWatching();
+setInterval(() => { if (checkDay(Date.now() - lastSeen < 6000)) save(); }, 5000);
 warmUp();
+setInterval(checkWeekly, 30_000);
 setInterval(checkDaily, 30_000);
 checkDaily();
