@@ -2,3 +2,5 @@ node_modules/
 data/
 .env
 /library/
+# Videos stay on this computer and on the branch "media"
+/doc/media/*.mp4
