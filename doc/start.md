@@ -59,6 +59,21 @@ Good to know:
 - The password stays in `.env` on your computer. This file is never uploaded to GitHub. Do not show it to anyone, and do not write the password in a chat.
 - To stop the emails, make `SMTP_PASS=` empty and start again. You can also delete the app password in your Google account.
 
+## Where is everything saved?
+
+In normal files on your own computer. There is no separate database program to install or start. Everything is still there after a restart.
+
+| Folder or file | What is inside |
+| --- | --- |
+| `data/state.json` | Your team, all work and its steps, chats and settings |
+| `data/conversations.jsonl` | Everything you and your team said |
+| `data/activity.jsonl` | What everyone did, with the time |
+| `data/jobs` | The files from each piece of work: PDFs, texts and tables |
+| `library` | Your own books |
+
+- Do not delete `data` or `library`. Copy them to a safe place now and then.
+- They are never uploaded to GitHub.
+
 ## Does it fit my screen?
 
 Yes. The office always fills the browser window, on a laptop and on a big monitor.

@@ -233,7 +233,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   function pick(e) {
     // Many people click again while they walk to a chair. These extra clicks do not start again, open something else, or make you stand up.
     const now = performance.now(), again = now - clicked < 2000; clicked = now;
-    if ((heading && me.walking) || now - satAt < 2000 || now - used < 450 || act) return;
+    if ((heading && me.walking) || (seat && now - satAt < 2000) || now - used < 450 || act) return;
     const hit = hitAt(aim(e));
     if (seat && again && (hit?.own || hit?.chair)) return;
     if (!hit) return;
@@ -344,9 +344,12 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
       if (c.x > b.x1 && c.x < b.x2 && c.z > b.z1 && c.z < b.z2) continue;
       most = Math.max(most, 0.24 - Math.hypot(x - Math.max(b.x1, Math.min(x, b.x2)), z - Math.max(b.z1, Math.min(z, b.z2))));
     }
+    for (const k of office.moving) if (!k.off && Math.hypot(k.x - c.x, k.z - c.z) > 0.1) most = Math.max(most, 0.46 - Math.hypot(x - k.x, z - k.z));
     for (const [other, s] of people) if (other !== id) most = Math.max(most, 0.42 - Math.hypot(x - s.body.root.position.x, z - s.body.root.position.z));
     return most;
   };
+  /** True when you can stand here: not in furniture, not in a chair, and not in another person. */
+  const roomy = (x, z) => free(x, z) && !chairs.some((k) => !k.c.off && Math.hypot(k.c.x - x, k.c.z - z) < 0.56) && !office.moving.some((k) => !k.off && Math.hypot(k.x - Math.sin(k.ry) * k.o - x, k.z - Math.cos(k.ry) * k.o - z) < 0.56) && ![...people.values()].some((o) => Math.hypot(o.body.root.position.x - x, o.body.root.position.z - z) < 0.56);
   /** Shake hands with someone, or pat them on the head. Returns false when they are walking. */
   function greet(id, kind) {
     const s = people.get(id);
@@ -356,10 +359,13 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     goal = null; watching = false;
     if (seat || Math.hypot(you.x - c.x, you.z - c.z) > 2.2 || !clear(you.x, you.z, c.x, c.z)) api.visit(id);
     const [ax, az] = up ? c.side : [c.x, c.z];
+    const rising = up ? [beside(c, 0, 0.74), beside(c, 0.64 * (c.hand ?? 1), 0.33), beside(c, 0.64 * (c.hand ?? 1), 0.6)] : []; // where they walk while they stand up
     const spots = (kind === "shake" ? [0.74, 0.66, 0.6] : [0.52, 0.6]).flatMap((r) => Array.from({ length: 36 }, (_, i) => [r, (i / 36) * Math.PI * 2])).map(([r, a]) => {
       const x = ax + Math.sin(a) * r, z = az + Math.cos(a) * r, turned = Math.abs(Math.atan2(Math.sin(a - c.ry), Math.cos(a - c.ry)));
       const bad = kind === "shake" ? Math.hypot(x - c.x, z - c.z) < (up ? 0.75 : 0) : c.side && (turned < 0.7 || turned > 2.2);
-      return { x, z, r, score: Math.hypot(x - you.x, z - you.z) + (bad ? 5 : 0) + depth(x, z, c, id) * 60 };
+      // From here you step in, and back to here again. It is on the same side, so you never cross the person or the chair.
+      const out = [1, 1.2, 0.86, 1.45].flatMap((q) => [0, 0.35, -0.35, 0.7, -0.7].map((t) => [ax + Math.sin(a + t) * q, az + Math.cos(a + t) * q])).find(([ox, oz]) => roomy(ox, oz) && Math.hypot(ox - c.x, oz - c.z) > 0.8 && !rising.some(([px, pz]) => Math.hypot(px - ox, pz - oz) < 0.66) && clear(ox, oz, ax, az));
+      return { x, z, r, out, score: Math.hypot(x - you.x, z - you.z) + (bad ? 5 : 0) + (out ? 0 : 4) + depth(x, z, c, id) * 60 };
     }).sort((p, q) => p.score - q.score);
     const to = spots[0], r = to.r, mx = (ax + to.x) / 2, mz = (az + to.z) / 2, nx = (to.z - az) / r, nz = -(to.x - ax) / r;
     // The camera looks from the side. It turns a little when a wall or another person is in the way.
@@ -369,17 +375,20 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
       const near = Math.min(9, ...others.map((o) => { const along = Math.max(0, Math.min(1.9, (o.x - mx) * vx + (o.z - mz) * vz)); return Math.hypot(o.x - mx - vx * along, o.z - mz - vz * along); }));
       return { vx, vz, score: (clear(mx, mz, mx + vx * 2, mz + vz * 2) ? 0 : 20) + Math.max(0, 0.75 - near) * 10 };
     }).reduce((p, q) => (q.score < p.score - 0.01 ? q : p));
-    act = { id, kind, t: 0, from: [you.x, you.z], to, up, mid: [mx, mz], face: Math.atan2(ax - to.x, az - to.z), camera: [mx + lookFrom.vx * 1.75, 1.6, mz + lookFrom.vz * 1.75], look: [mx, 1.2, mz] };
-    if (up) s.body.walk(standUp(c, true));
-    yaw = view.yaw = act.face + Math.PI; pitch = view.pitch = -0.15;
+    const start = to.out ?? [you.x, you.z];
+    const begin = () => { act = { id, kind, t: 0, from: start, to, up, mid: [mx, mz], face: Math.atan2(ax - to.x, az - to.z), camera: [mx + lookFrom.vx * 1.75, 1.6, mz + lookFrom.vz * 1.75], look: [mx, 1.2, mz] };
+      [you.x, you.z] = start; if (up) s.body.walk(standUp(c, true));
+      yaw = view.yaw = act.face + Math.PI; pitch = view.pitch = -0.15; };
+    if (Math.hypot(you.x - start[0], you.z - start[1]) < 0.12) begin(); else { me.speed = 2.9; me.walk(route([you.x, you.z], start), begin); }
     return true;
   }
   function playAct(dt) {
     const s = people.get(act.id);
-    if (s?.body.walking && act.t < 0.65) act.t = Math.min(0.62, act.t + dt); else act.t += dt; // wait until they stand
+    if (!(s?.body.walking && act.t < 0.65)) act.t += dt; // wait until they stand, then step in
     const k = Math.min(1, act.t / 0.6), t = act.t, on = t > 0.7 && t < 3.1;
     if (!s || t > 3.5) { [you.x, you.z] = act.from; me.reach = null; if (s) { s.body.reach = null; const c = seatOf(s.place); if (act.up) s.body.walk(sitDown(c, true), () => settle(s, true)); } act = null; return; }
-    you.x = act.from[0] + (act.to.x - act.from[0]) * k; you.z = act.from[1] + (act.to.z - act.from[1]) * k;
+    const back = Math.max(0, Math.min(1, (t - 3.1) / 0.4)), in01 = k * (1 - back); // step in, and step back again
+    you.x = act.from[0] + (act.to.x - act.from[0]) * in01; you.z = act.from[1] + (act.to.z - act.from[1]) * in01;
     if (!on) { me.reach = s.body.reach = null; return; }
     if (act.kind === "shake") me.reach = s.body.reach = new THREE.Vector3(act.mid[0], 1.06 + Math.sin(t * 10) * 0.035 * (t > 1.2 ? 1 : 0), act.mid[1]);
     else { const h = s.body.head.getWorldPosition(new THREE.Vector3()); me.reach = h.clone().add(new THREE.Vector3((you.x - h.x) * 0.12, 0.29 + Math.abs(Math.sin(t * 5.5)) * 0.05, (you.z - h.z) * 0.12)); }
@@ -654,9 +663,9 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
       const s = people.get(id); if (!s) return;
       seat = null; me.path = []; me.reach = me.carry = null;
       const t = s.body.root.position, chair = s.body.walking ? { x: t.x, z: t.z, ry: s.body.face ?? 0 } : seatOf(s.place), sides = ["desk", "pa"].includes(s.place[0]) ? [1.7, -1.7, 2.3, -2.3, 3.1] : [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, 3.1];
-      for (const r of [1.35, 1.7, 1.1]) for (const a of sides) {
+      for (const ok of [roomy, free]) for (const r of [1.35, 1.7, 1.1]) for (const a of sides) {
         const x = chair.x + Math.sin(chair.ry + a) * r, z = chair.z + Math.cos(chair.ry + a) * r;
-        if (!free(x, z)) continue;
+        if (!ok(x, z)) continue;
         goal = null; you.set(x, 1.62, z); yaw = view.yaw = Math.atan2(x - chair.x, z - chair.z); pitch = view.pitch = -0.2;
         return;
       }

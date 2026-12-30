@@ -158,3 +158,7 @@ Each problem is also a closed issue on GitHub.
 **37. I clicked a chair and did not sit down**
 - Cause: walking to a chair, pulling it back and sitting takes a few seconds. Every extra click in this time started the walk again, and a click just after sitting made me stand up. Seats more than 11 metres away ignored the click, and the four round stools were only decoration.
 - Fix: one click is enough, and extra clicks do nothing until I sit. A ring marks the chair I am walking to. Sitting down is faster, every seat in a room can be clicked from the door, and the stools are real seats. A test clicked every free seat, calmly and again and again.
+
+**38. I stood inside someone's chair in the cafe**
+- Cause: when I visited someone, or gave a pat or a handshake, the free spot was chosen by looking at walls and tables only. Chairs that can move, and people who sit, were not counted. After a handshake I could also stand in the way of the person getting up.
+- Fix: the spot must be free of furniture, chairs and people. I step in from an open place beside the person, and step back to the same place. A test greeted all 13 employees at their desks, and others in the cafe and the library, and measured the distance.
