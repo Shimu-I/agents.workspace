@@ -38,10 +38,10 @@ Every change and new idea goes here, newest day first.
 - A guide for the CEO, a study guide, all decisions, and all problems with their fixes.
 - A start guide: how to start the office alone, and what to do when something does not work. Checked on six screen sizes, from 1024 x 600 to 2560 x 1440.
 - Two videos, filmed in a copy of the office with sample data. The voices come from Kokoro, which runs on the computer. Every person has their own voice, and both videos have subtitles you can turn on.
-- The problem list shows an unfinished job once, not once for every step that was left.
 
 ### Fixed
 
+- The problem list shows an unfinished job once, not once for every step that was left.
 - People overlapped with the chair they pulled out. Nobody held the chair while they walked around it, so it slid back into them. Now it stays, they stand in front of it, turn, and sit down with their feet in one place.
 - Answers in a chat were sometimes written to the wrong person.
 - A talk could follow me to another room.
