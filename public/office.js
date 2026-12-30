@@ -2,10 +2,10 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { buildOffice } from "./rooms.js";
-import { LOOKS, Person, YOU } from "./people.js";
+import { LOOKS, Person, YOU, plain } from "./people.js";
+import { bookColor, shelfLook } from "./books.js";
 import { createPaths, sitDown, standUp, beside } from "./paths.js";
 
-const REST_AFTER = 45; // seconds without work before someone takes a break
 
 /** A small picture of each look, made once from the real 3D people. */
 let pictures;
@@ -22,7 +22,7 @@ export function portraits() {
   return pictures;
 }
 
-export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onPresent, onLaptop, onNote, onArrive, onRoom, onHover, onLibrary, onBoard }) {
+export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onPresent, onLaptop, onNote, onArrive, onRoom, onHover, onLibrary, onBoard, onBook, onAddBook, onMove }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.NeutralToneMapping;
   const scene = new THREE.Scene(); scene.background = new THREE.Color("#dfe7e8");
@@ -31,13 +31,32 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   const sun = new THREE.DirectionalLight("#fff4e2", 1.1); sun.position.set(6, 10, 4); scene.add(sun);
   const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 60); camera.rotation.order = "YXZ"; camera.position.set(0, 1.62, 12.6);
   const office = buildOffice(scene), route = createPaths(office);
+  for (const c of office.seats.read) if (c.book) [c.x, c.z] = route.settle([c.x, c.z]); // stand on free floor at the shelves
 
   // ---- You ----
   let yaw = 0, pitch = -0.02;
   const you = new THREE.Vector3(0, 1.62, 12.6); // your eyes
   const me = new Person(YOU, "You"); me.tag.visible = false; me.root.position.set(0, 0, 12.6); me.root.rotation.y = me.face = Math.PI; scene.add(me.root);
   let behind = true, seat = null, onStage = false, talkUntil = 0, listening = false, watching = false, presenter = null, act = null, speaker = null;
-  const free = (x, z) => !office.colliders.some((c) => { const nx = Math.max(c.x1, Math.min(x, c.x2)), nz = Math.max(c.z1, Math.min(z, c.z2)); return (x - nx) ** 2 + (z - nz) ** 2 < 0.27 ** 2; });
+  const free = (x, z) => !office.colliders.some((c) => { const nx = Math.max(c.x1, Math.min(x, c.x2)), nz = Math.max(c.z1, Math.min(z, c.z2)); return (x - nx) ** 2 + (z - nz) ** 2 < 0.24 ** 2; });
+  /** Push a point out of walls and furniture. You slide along them and around corners, so you can never get stuck. */
+  const slide = (p) => {
+    for (let n = 0; n < 6; n++) {
+      let moved = false;
+      for (const c of office.colliders) {
+        const nx = Math.max(c.x1, Math.min(p.x, c.x2)), nz = Math.max(c.z1, Math.min(p.z, c.z2)), dx = p.x - nx, dz = p.z - nz, d = Math.hypot(dx, dz), R = 0.245;
+        if (d >= R) continue;
+        moved = true;
+        if (d > 0.0001) { p.x = nx + (dx / d) * R; p.z = nz + (dz / d) * R; continue; }
+        const [, x, z] = [[p.x - c.x1, c.x1 - R, p.z], [c.x2 - p.x, c.x2 + R, p.z], [p.z - c.z1, p.x, c.z1 - R], [c.z2 - p.z, p.x, c.z2 + R]].sort((a, b) => a[0] - b[0])[0]; p.x = x; p.z = z;
+      }
+      for (const s of people.values()) { if (!upright(s) || act?.id === s.agent.id) continue; const q = s.body.root.position, dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz) || 0.001; if (d < 0.44) { p.x = q.x + (dx / d) * 0.445; p.z = q.z + (dz / d) * 0.445; moved = true; } }
+      if (!moved) return true;
+    }
+    return free(p.x, p.z);
+  };
+  /** One step. If no place is left to stand, you stay where you were. */
+  const step = (p, dx, dz) => { const was = [p.x, p.z], ok = free(p.x, p.z); p.x += dx; p.z += dz; if (!slide(p) && ok) { [p.x, p.z] = was; if (free(p.x + dx, p.z)) p.x += dx; else if (free(p.x, p.z + dz)) p.z += dz; } };
   /** True when no wall stands between two points. */
   const clear = (x1, z1, x2, z2) => { const n = Math.ceil(Math.hypot(x2 - x1, z2 - z1) / 0.1); for (let i = 0; i <= n; i++) { const x = x1 + ((x2 - x1) * i) / n, z = z1 + ((z2 - z1) * i) / n; if (office.colliders.some((c) => c.tall && x > c.x1 && x < c.x2 && z > c.z1 && z < c.z2)) return false; } return true; };
 
@@ -46,7 +65,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   for (const x of chairs) {
     const free2 = (side) => free(...beside(x.c, 0.62 * side, 0.42));
     if (x.c.chair) { x.c.kind = x.c.chair.kind; x.c.hand = free2(1) ? 1 : free2(-1) ? -1 : 1; x.c.side = beside(x.c, 0.62 * x.c.hand, 0.42); }
-    else { const spots = (x.c.front ? [0] : [Math.PI / 2, -Math.PI / 2, 0]).map((a) => [x.c.x + Math.sin(x.c.ry + a) * 0.64, x.c.z + Math.cos(x.c.ry + a) * 0.64]); x.c.side = spots.find(([sx, sz]) => free(sx, sz)) ?? spots[0]; }
+    else { const spots = (x.c.front ? [0] : [Math.PI / 2, -Math.PI / 2, 0]).map((a) => [x.c.x + Math.sin(x.c.ry + a) * 0.64, x.c.z + Math.cos(x.c.ry + a) * 0.64]); x.c.side = route.settle(spots.find(([sx, sz]) => free(sx, sz)) ?? spots[0]); } // from free floor, never from inside a table
     x.target = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.95, 0.78), new THREE.MeshBasicMaterial({ visible: false })); x.target.position.set(x.c.x, 0.48 + (x.c.up ?? 0), x.c.z); x.target.rotation.y = x.c.ry; scene.add(x.target);
   }
   { const c = office.assistant; c.kind = "mesh"; c.hand = 1; c.side = beside(c, 0.62, 0.42); }
@@ -64,20 +83,20 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     return "sat";
   }
   /** Walk to the side of this chair, then sit down on it. */
-  function take(x) {
+  function take(x, then, quick) {
     stand();
     goal = null; me.speed = 2.6;
-    const way = sitDown(x.c);
+    const way = sitDown(x.c, quick);
     me.walk([...route([you.x, you.z], Array.isArray(way[0]) ? way[0] : [way[0].x, way[0].z]), ...way], () => {
       if (takenBy(x.key)) { [you.x, you.z] = x.c.side; return onNote("Someone just sat down there."); }
-      seat = x;
+      seat = x; if (then) return then();
       // Turn the camera to where it can see you best: from the front, or from the side at a desk.
       const front = x.c.ry, ways = behind ? (x.c.chair ? [2, -2, 2.6, -2.6] : [0.45, -0.45, 1, -1, 1.7, -1.7]) : [Math.PI];
       const best = ways.map((w) => ({ w: front + w, far: roomBehind(front + w, -0.12, x.c) })).reduce((a, b) => (b.far > a.far + 0.3 ? b : a)).w;
       if (selected === null) { yaw = view.yaw + Math.atan2(Math.sin(best - view.yaw), Math.cos(best - view.yaw)); pitch = -0.12; }
     });
   }
-  function stand() { watching = false; if (me.walking) { me.path = []; me.reach = null; if (!free(you.x, you.z)) { const c = chairs.map((x) => x.c).sort((a, b) => Math.hypot(a.x - you.x, a.z - you.z) - Math.hypot(b.x - you.x, b.z - you.z))[0]; [you.x, you.z] = c.side; } } me.carry = null; if (!seat) return; [you.x, you.z] = seat.c.side; seat = null; }
+  function stand() { watching = false; if (me.walking) { me.path = []; me.reach = null; if (!free(you.x, you.z) && !slide(you)) { const c = chairs.map((x) => x.c).sort((a, b) => Math.hypot(a.x - you.x, a.z - you.z) - Math.hypot(b.x - you.x, b.z - you.z))[0]; [you.x, you.z] = c.side; } } me.carry = null; if (!seat) return; [you.x, you.z] = seat.c.side; seat = null; }
   /** How far the camera can move back in this direction before it meets a wall. */
   function roomBehind(way, tilt, from = you) {
     const fx = -Math.sin(way) * Math.cos(tilt), fz = -Math.cos(way) * Math.cos(tilt);
@@ -99,7 +118,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
       me.root.position.set(you.x, seat?.c.up ?? 0, you.z); me.top = seat?.c.top === undefined ? undefined : seat.c.top - (seat.c.up ?? 0);
       me.pose = onStage ? "stand" : seat ? { desk: "type", rest: "coffee" }[seat.room] ?? "sit" : walking ? "walk" : "stand";
       if (seat === chairs.find((x) => x.key === "extra 0")) me.pose = "type";
-      if (act && !walking) me.face = act.face; else if (onStage) me.face = office.stage.ry; else if (seat) me.face = seat.c.ry; else if (walking) me.face = Math.atan2(dx, dz); else if (selected !== null) me.face = view.yaw + Math.PI; else if (me.carry === "book") me.face = me.shelf + Math.PI * 0.8;
+      if (act && !walking) me.face = act.face; else if (lens && !seat) me.face = lens.face; else if (onStage) me.face = office.stage.ry; else if (seat) me.face = seat.c.ry; else if (walking) me.face = Math.atan2(dx, dz); else if (selected !== null) me.face = view.yaw + Math.PI; else if (me.carry === "book") me.face = me.shelf + Math.PI * 0.8;
     }
     me.talking = listening || clock < talkUntil; me.mood = "happy"; me.update(dt);
     if (alone) { you.x = me.root.position.x; you.z = me.root.position.z; }
@@ -116,7 +135,8 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     const side = far ? 0.38 : 0;
     camera.position.set(you.x - fx * far + Math.cos(view.yaw) * side, Math.max(0.4, Math.min(3.1, you.y - fy * far + (far ? 0.22 : bob))), you.z - fz * far - Math.sin(view.yaw) * side);
     camera.rotation.set(view.pitch - (far ? 0.06 : 0), view.yaw, 0);
-    me.root.visible = far > 0;
+    lensK += ((lens ? 1 : 0) - lensK) * Math.min(1, dt * 5); if (lensK > 0.004) { const k = lensK * lensK * (3 - 2 * lensK); camera.position.lerp(lensAt, k); camera.quaternion.slerp(lensTurn, k); } else lensK = 0;
+    me.root.visible = far > 0 && !(lens && seat);
   }
   const keys = new Set(), view = { yaw: 0, pitch: -0.02 };
   const moves = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", KeyD: "r", ArrowLeft: "tl", ArrowRight: "tr", KeyQ: "al", KeyR: "ar" };
@@ -176,11 +196,30 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     ray.setFromCamera(point, camera);
     const staff = [...people.values()], seats = chairs.filter((x) => x !== seat && !takenBy(x.key));
     const hit = ray.intersectObjects([...staff.map((s) => s.body.target), ...office.desks.map((d) => d.screen), ...seats.map((x) => x.target), ...office.screens, office.laptop, office.shelves, ...Object.values(office.boards).map((b) => b.mesh)], false)[0];
+    // A sign is always a door. The doorway itself counts only when nobody stands in it.
+    const gate = ray.intersectObjects(office.doors.flatMap((d) => d.targets), false)[0], person0 = hit && staff.some((s) => s.body.target === hit.object);
+    // Through an open door you can point at the floor behind it, and the arrow shows. Only the glass door, the sign and the space above count as the door.
+    const floorAt = ray.ray.direction.y < -0.02 ? camera.position.y / -ray.ray.direction.y : 99;
+    if (gate && !(gate.object.isOpening && (floorAt < 14 || hit)) && gate.distance < (gate.object.isSign ? 45 : 9) && !(hit && hit.distance < gate.distance) && !(person0 && !gate.object.isSign && hit.distance < 11)) {
+      const d = ray.ray.direction, from = camera.position, back = Math.max(0, gate.distance - 0.6);
+      if (clear(from.x, from.z, from.x + d.x * back, from.z + d.z * back)) { const door = office.doors.find((x) => x.targets.includes(gate.object)); return { door, leave: roomNow === door.room && door.side * camera.position.x > 2.3 }; }
+    }
+    const spine = ray.intersectObjects(office.myShelves.map((m) => m.mesh), false)[0];
+    if (spine && spine.distance < 11 && (!hit || hit.object === office.shelves || spine.distance < hit.distance)) {
+      const m = office.myShelves.find((x) => x.mesh === spine.object), from = camera.position, d = ray.ray.direction, back = Math.max(0, spine.distance - 1);
+      const slot = (spine.uv.y > 0.5 ? 0 : SPINES) + Math.min(SPINES - 1, Math.floor(spine.uv.x * SPINES));
+      if (clear(from.x, from.z, from.x + d.x * back, from.z + d.z * back)) return m.slots[slot] ? { shelf: m, book: m.slots[slot] } : { shelf: m };
+    }
+    // A click anywhere on a sofa or chair counts, also between two seats. Nothing behind it is clicked by accident.
+    const at = (h) => { const q = ray.ray.direction.y < -0.02 ? (camera.position.y - h) / -ray.ray.direction.y : 99; return { q, x: camera.position.x + ray.ray.direction.x * q, z: camera.position.z + ray.ray.direction.z * q }; };
+    const spot = at(0.5), pc = ray.intersectObject(office.laptop, false)[0], soft = !pc && spot.q < 11 && spot.q < (hit?.distance ?? 99) ? seats.map((x) => ({ x, d: Math.hypot(x.c.x - spot.x, x.c.z - spot.z) })).filter((s) => s.d < 0.62).sort((a, b) => a.d - b.d)[0]?.x : null;
+    if (soft && clear(camera.position.x, camera.position.z, spot.x, spot.z)) return { chair: soft };
+    if (pc && pc.distance < 11 && clear(camera.position.x, camera.position.z, pc.point.x, pc.point.z)) return { laptop: true };
     if (!hit || hit.distance > 11) return null;
     const o = hit.object, back = Math.max(0, hit.distance - 0.5), d = ray.ray.direction, from = camera.position;
-    const person = staff.find((s) => s.body.target === o), desk = office.desks.findIndex((x) => x.screen === o), owner = staff.find((s) => s.desk === desk);
+    const person = staff.find((s) => s.body.target === o), desk = office.desks.findIndex((x) => x.screen === o), owner = desk < 0 ? undefined : staff.find((s) => s.desk === desk);
     if (desk >= 0 && !owner) return null;
-    if (!person && desk < 0 && !clear(from.x, from.z, from.x + d.x * back, from.z + d.z * back)) return null; // behind a wall
+    if (!person && !clear(from.x, from.z, from.x + d.x * back, from.z + d.z * back)) return null; // behind a wall
     return { person, head: Boolean(person && hit.point.y > person.body.head.getWorldPosition(new THREE.Vector3()).y - 0.06), owner, chair: seats.find((x) => x.target === o), board: office.screens.includes(o), laptop: o === office.laptop, library: o === office.shelves, team: Object.keys(office.boards).find((k) => office.boards[k].mesh === o) };
   }
   let waiting, used = -1000; // a click on a person waits a moment, because a double-click on the head means "well done"
@@ -188,14 +227,16 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     if (performance.now() - used < 450 || act) return;
     const hit = hitAt(aim(e));
     if (!hit) return;
+    if (hit.shelf) { used = performance.now(); return hit.book ? takeBook(hit.book, office.myShelves.indexOf(hit.shelf)) : onAddBook(hit.shelf.section); }
+    if (hit.door) { used = performance.now(); return useDoor(hit.door, hit.leave); }
     const { person, owner, chair } = hit;
     clearTimeout(waiting);
     if (person) { waiting = setTimeout(() => onPerson(person.agent.id), hit.head ? 300 : 0); return; }
     used = performance.now();
-    if (owner) onScreen(owner.agent.id);
-    else if (hit.laptop) onLaptop();
+    if (owner) toScreen(owner);
+    else if (hit.laptop) toLaptop();
     else if (hit.team) onBoard(hit.team);
-    else if (hit.library) { takeBook(); onLibrary(); }
+    else if (hit.library) onLibrary();
     else if (onStage) return;
     else if (hit.board) onPresent();
     else if (chair && ownerOf(chair.key)) onNote(`This is ${ownerOf(chair.key).agent.name}'s chair. Please choose another one.`);
@@ -208,8 +249,8 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   let hover = null, hoverKey = "", tick = 0;
   function lookUnderMouse() {
     if (++tick % 5) return;
-    hover = mouse && !drag && !act && !goal && !me.walking ? hitAt(mouse) : null;
-    const key = !hover ? "" : hover.head ? "head" : hover.person ? "talk" : hover.owner ? "computer" : hover.laptop ? "laptop" : hover.library ? "library" : hover.team ? "team" : hover.board ? (onStage || watching ? "" : "present") : onStage ? "" : "sit";
+    hover = mouse && !drag && !act && !goal && !lens && !me.walking ? hitAt(mouse) : null;
+    const key = !hover ? "" : hover.door ? (hover.leave ? "leave" : `enter:${hover.door.name}`) : hover.shelf ? (hover.book ? `book:${hover.book.title}` : "addbook") : hover.head ? "head" : hover.person ? "talk" : hover.owner ? "computer" : hover.laptop ? "laptop" : hover.library ? "library" : hover.team ? "team" : hover.board ? (onStage || watching ? "" : "present") : onStage ? "" : "sit";
     ring.visible = key === "sit"; if (ring.visible) ring.position.set(hover.chair.c.x, 0.035, hover.chair.c.z);
     if (key !== hoverKey) { hoverKey = key; canvas.style.cursor = key ? "pointer" : ""; onHover(key); }
   }
@@ -220,12 +261,69 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   const bookIn = (body, c) => [reachOut(c, 1.45, 1.2), { act: "take", seconds: 0.7, ry: c.ry, start() { body.carry = "book"; body.reading = false; body.shelf = c.ry; } }];
   const bookBack = (body, c) => [{ act: "close", seconds: 0.6, ry: c.ry, start() { body.reading = false; } }, reachOut(c, 1.45, 0.9, () => { body.carry = null; })];
   /** You take a book from the nearest shelf, open it and read. */
-  function takeBook() {
+  function takeBook(book, shelf) {
     if (me.walking || act || onStage) return;
-    const c = [...office.seats.read].sort((a, b) => Math.hypot(a.x - you.x, a.z - you.z) - Math.hypot(b.x - you.x, b.z - you.z)).find((c) => !takenBy(`read ${office.seats.read.indexOf(c)}`));
+    const c = book ? office.seats.read[shelf] : [...office.seats.read].sort((a, b) => Math.hypot(a.x - you.x, a.z - you.z) - Math.hypot(b.x - you.x, b.z - you.z)).find((c) => !takenBy(`read ${office.seats.read.indexOf(c)}`));
     if (!c || !clear(you.x, you.z, c.x, c.z)) return;
+    if (book) { const s = people.get([...people.values()].find((x) => x.place.join(" ") === `read ${shelf}`)?.agent.id); if (s && !s.body.walking) s.until = 0; }
     stand(); goal = null; me.speed = 2.2;
-    me.walk([...route([you.x, you.z], [c.x, c.z]), ...bookIn(me, c)], () => { me.reading = true; });
+    me.walk([...route([you.x, you.z], [c.x, c.z]), ...bookIn(me, c)], () => { me.reading = true; if (book) { yaw = view.yaw + Math.atan2(Math.sin(c.ry - 0.6 - view.yaw), Math.cos(c.ry - 0.6 - view.yaw)); setTimeout(() => { if (me.carry === "book") onBook(book.id); }, 650); } });
+    if (book) me.shelfPlace = c;
+  }
+  /** Close the book and put it back in its place. */
+  function closeBook() { const c = me.shelfPlace; if (!c || me.carry !== "book" || me.walking || Math.hypot(you.x - c.x, you.z - c.z) > 0.6) { me.carry = null; return; } me.shelfPlace = null; me.walk(bookBack(me, c), () => {}); }
+  /** Your books on the shelf: one spine for every file, with its title. */
+  const SPINES = 9;
+  function paintShelves({ sections, books }) {
+    sections.forEach((sec, i) => {
+      const m = office.myShelves[i], mine = books.filter((b) => b.section === sec.id).slice(0, SPINES * 2), key = JSON.stringify([sec.name, mine.map((b) => [b.id, b.title, b.state])]);
+      if (m.key === key) return; m.key = key; m.section = sec.id; m.slots = mine;
+      const g = m.canvas.getContext("2d"), W = m.canvas.width, H = m.canvas.height, w = W / SPINES, row = H / 2, [accent] = shelfLook[sec.id];
+      const dark = g.createLinearGradient(0, 0, 0, row); dark.addColorStop(0, "#5b4731"); dark.addColorStop(1, "#8a6c4b"); g.setTransform(1, 0, 0, 1, 0, 0);
+      for (let r = 0; r < 2; r++) { g.setTransform(1, 0, 0, 1, 0, r * row); g.fillStyle = dark; g.fillRect(0, 0, W, row); }
+      for (let n = 0; n < SPINES * 2; n++) {
+        const b = mine[n], x = (n % SPINES) * w, y = Math.floor(n / SPINES) * row; g.setTransform(1, 0, 0, 1, x, y);
+        if (!b) { if (n === mine.length) { g.strokeStyle = "#ffe9c4"; g.setLineDash([9, 8]); g.lineWidth = 4; g.strokeRect(14, 52, w - 28, row - 62); g.setLineDash([]); g.beginPath(); g.moveTo(w / 2, 130); g.lineTo(w / 2, 186); g.moveTo(w / 2 - 28, 158); g.lineTo(w / 2 + 28, 158); g.stroke(); } continue; }
+        const tall = 26 + (parseInt(b.id.slice(6, 8), 16) % 34), h = row - tall - 6, c = bookColor(b.id), shine = g.createLinearGradient(4, 0, w - 4, 0); shine.addColorStop(0, "#0006"); shine.addColorStop(0.22, "#fff3"); shine.addColorStop(0.6, "#0000"); shine.addColorStop(1, "#0007");
+        g.fillStyle = c; g.beginPath(); g.roundRect(4, tall, w - 8, h, 7); g.fill(); g.fillStyle = shine; g.fill();
+        g.fillStyle = "#f2d38a"; g.fillRect(4, tall + 14, w - 8, 4); g.fillRect(4, tall + h - 40, w - 8, 4);
+        g.fillStyle = "#fff"; g.textAlign = "center"; g.font = "600 17px 'Noto Sans', sans-serif"; g.fillText(b.state === "ready" ? b.type : b.state === "error" ? "!" : "new", w / 2, tall + h - 14);
+        g.translate(w / 2, tall + 20 + (h - 62) / 2); g.rotate(Math.PI / 2); g.font = "600 25px 'Noto Sans', sans-serif"; // the title runs down the spine, in two lines when it is long
+        const lines = [""], most = h - 76; for (const word of b.title.split(/\s+/)) { if (g.measureText(`${lines.at(-1)} ${word}`).width > most && lines.at(-1)) { if (lines.length === 2) { lines[1] += "…"; break; } lines.push(word); } else lines[lines.length - 1] = `${lines.at(-1)} ${word}`.trim(); }
+        lines.forEach((l, k) => g.fillText(l, 0, 9 + (k - (lines.length - 1) / 2) * 31, most + 10)); g.textAlign = "left";
+      }
+      m.texture.needsUpdate = true;
+      const t = m.head.getContext("2d"); t.fillStyle = accent; t.fillRect(0, 0, 700, 124); t.fillStyle = "#ffe2b0"; t.fillRect(0, 114, 700, 10); t.fillStyle = "#fff"; t.font = "600 66px 'Noto Sans', sans-serif"; t.textAlign = "center"; t.fillText(sec.name, 350, 80); m.headTexture.needsUpdate = true;
+    });
+  }
+
+  // ---- Going to a computer: you walk to the desk, and the camera moves in on the screen ----
+  let lens = null, lensK = 0; const lensAt = new THREE.Vector3(), lensTurn = new THREE.Quaternion(), lensEye = new THREE.Object3D();
+  function lookInto(x, y, z, ry, side, then) {
+    lensEye.position.set(x + Math.sin(ry) * 0.95 + Math.cos(ry) * side, y + 0.27, z + Math.cos(ry) * 0.95 - Math.sin(ry) * side); lensEye.rotation.set(0, 0, 0);
+    camera.getWorldQuaternion(lensTurn); const m = new THREE.Matrix4().lookAt(lensEye.position, new THREE.Vector3(x, y, z), camera.up); lensTurn.setFromRotationMatrix(m); lensAt.copy(lensEye.position);
+    lens = { face: ry + Math.PI }; setTimeout(() => { if (lens) then(); }, 650);
+  }
+  function toScreen(s) {
+    if (act || onStage) return;
+    const d = office.desks[s.desk], o = d.screen, spots = [0.78, -0.78].map((w) => ({ w, p: beside(d, w, 0.12) })).filter((q) => free(...q.p)).sort((a, b) => Math.hypot(a.p[0] - you.x, a.p[1] - you.z) - Math.hypot(b.p[0] - you.x, b.p[1] - you.z)), go = spots[0] ?? { w: 0.78, p: beside(d, 0, 0.8) };
+    onMove(); goal = null; lens = null; if (seat) { [you.x, you.z] = seat.c.side; seat = null; } stand(); behind = true; me.speed = 2.9;
+    // "side" is seen from the chair, which faces the screen, so the camera takes the other shoulder.
+    me.walk(route([you.x, you.z], go.p), () => lookInto(o.position.x, o.position.y, o.position.z, o.rotation.y, go.w * 0.5, () => onScreen(s.agent.id)));
+  }
+  function toLaptop() {
+    const mine = chairs.find((x) => x.key === "extra 0"), p = office.laptop.position, open = () => lookInto(p.x, p.y + 0.02, p.z, 0, 0.42, onLaptop);
+    onMove(); lens = null; if (seat === mine) open(); else take(mine, open, true);
+  }
+
+  /** Walk through a door: into the room from the hallway, or out to the hallway from inside. */
+  function useDoor(door, leave = door.side * you.x > 2.9 && roomNow === door.room) {
+    if (act || onStage) return;
+    const inside = leave, [sx, sz, a] = office.spots[door.room], to = inside ? door.out : [sx, sz], look = inside ? 0 : a;
+    const go = () => { selected = null; behind = true; me.speed = 2.9; me.walk(route([you.x, you.z], to), () => { [you.x, you.z] = to; yaw = view.yaw + Math.atan2(Math.sin(look - view.yaw), Math.cos(look - view.yaw)); pitch = -0.04; }); };
+    goal = null; watching = false;
+    if (seat) { const c = seat.c; seat = null; me.speed = 2; me.walk(standUp(c, true), () => { const p = me.root.position; you.x = p.x; you.z = p.z; go(); }); return; }
+    stand(); go();
   }
 
   /** Shake hands with someone, or pat them on the head. Returns false when they are walking. */
@@ -261,6 +359,50 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   }
 
   // ---- Employees ----
+  const upright = (s) => s.body.walking || ["stand", "walk"].includes(s.body.pose);
+  /** Walking manners. You always go first. Two people never walk through each other: one waits, and the other walks around. */
+  function manners(dt, going) {
+    const mine = { body: me, rank: -1, at: me.walking ? me.root.position : you, me: true, go: going }, all = [mine, ...[...people.values()].filter((s) => upright(s) && s.agent.id !== act?.id).map((s) => ({ s, body: s.body, rank: s.order, at: s.body.root.position }))];
+    for (const w of all) { const q = w.body.path[0]; w.walks = Boolean(q && plain(q)); if (w.walks) { const dx = q.x - w.at.x, dz = q.z - w.at.z, d = Math.hypot(dx, dz) || 1; w.go = [dx / d, dz / d]; } }
+    for (const w of all) {
+      if (!w.walks) { w.body.hold = false; w.body.waited = 0; continue; }
+      let hold = false, around = false, from = null;
+      for (const o of all) {
+        if (o === w) continue;
+        const dx = o.at.x - w.at.x, dz = o.at.z - w.at.z, d = Math.hypot(dx, dz), near = o.me ? 1.5 : 1.25; if (d > near) continue;
+        const ahead = dx * w.go[0] + dz * w.go[1], aside = Math.abs(dx * w.go[1] - dz * w.go[0]), towards = o.go ? -(dx * o.go[0] + dz * o.go[1]) : 0;
+        if (o.me && o.go && towards > 0.2 && Math.abs(dx * o.go[1] - dz * o.go[0]) < 0.6) { hold = true; from = o; continue; } // you are coming this way
+        if (ahead <= 0.05 || aside > 0.52) continue;
+        const moves = o.go && !o.body.hold && (o.me || o.walks), same = moves && o.go[0] * w.go[0] + o.go[1] * w.go[1] > 0.4;
+        if (same) { if (d < 0.85) { hold = true; from = o; } } else if (moves && o.rank < w.rank) { hold = true; from = o; } else if (!moves) { around = true; from ??= o; if (d < 0.62) hold = true; } else if (d < 0.55) { hold = true; from = o; }
+      }
+      const b = w.body; b.waited = hold ? (b.waited ?? 0) + dt : Math.max(0, (b.waited ?? 0) - dt * 2); b.hold = hold;
+      if (from && clock > (b.thought ?? 0) && (around || b.waited > 0.9)) {
+        b.thought = clock + 0.45; const still = all.filter((o) => o !== w && Math.hypot(o.at.x - w.at.x, o.at.z - w.at.z) < 5 && !(o.go && !o.body.hold && (o.me || o.walks)));
+        if (around && replan(b, w.at, still)) b.hold = false; else if (!w.me && b.waited > 0.9 && (from.me || from.body.hold || from.rank < w.rank)) stepAside(b, w.at, from);
+        return; // one new route per frame keeps everything smooth
+      }
+    }
+  }
+  /** A new way to the same place, around people who stand in the way. */
+  function replan(b, at, still) {
+    let n = 0; while (n < b.path.length && plain(b.path[n])) n++;
+    const end = b.path[n - 1]; if (!end) return false;
+    const way = route([at.x, at.z], [end.x, end.z], still.filter((o) => Math.hypot(o.at.x - end.x, o.at.z - end.z) > 0.55).map((o) => o.at)); if (!way) return false;
+    b.path.splice(0, n, ...way.map(([x, z]) => ({ x, z }))); return true;
+  }
+  /** Make room in a narrow place, wait a moment, and go on. */
+  function stepAside(b, at, from) {
+    const fx = from.go?.[0] ?? 0, fz = from.go?.[1] ?? 0; let best = null, score = 0.35;
+    for (const r of [0.8, 1.3, 1.9]) for (let i = 0; i < 16; i++) {
+      const x = at.x + Math.sin(i * 0.3927) * r, z = at.z + Math.cos(i * 0.3927) * r; if (!free(x, z) || !clear(at.x, at.z, x, z)) continue;
+      const dx = x - from.at.x, dz = z - from.at.z, d = Math.hypot(dx, dz); if (d < 0.7 || [...people.values()].some((s) => s.body !== b && Math.hypot(s.body.root.position.x - x, s.body.root.position.z - z) < 0.6)) continue;
+      const v = Math.min(1.1, Math.abs(dx * fz - dz * fx)) + d * 0.12 - r * 0.25; if (v > score) { score = v; best = { x, z }; }
+    }
+    if (!best) return;
+    b.hold = false; b.waited = 0; b.thought = clock + 2.2;
+    b.path.unshift({ ...best, speed: 1.7, pose: "walk" }, { act: "wait", seconds: 1.3, start() { const own = b.path.shift(); replan(b, best, []); b.path.unshift(own); } });
+  }
   const people = new Map();
   let data = { agents: [], jobs: [], meeting: false }, selected = null, clock = 0, boardKey = null, pondering = null;
   const called = new Set(); // agents you asked to come to your office
@@ -273,14 +415,13 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   /** Two half circles in the entrance hall, facing you, for the introductions. */
   const lines = (i) => { const back = i % 2, n = Math.floor(i / 2), side = n % 2 ? 1 : -1, a = side * Math.ceil(n / 2) * 0.36 + (back ? 0.18 : 0), R = back ? 4.3 : 3.3; return { x: Math.sin(a) * R, z: 13.4 - Math.cos(a) * R, ry: -a }; };
   let intro = false, routed = false;
-  /** What people do on a break. They change now and then, and only a few leave their desks at the same time. */
+  /** What people do in the break that you set. They leave one after another, and change now and then. */
   const breakTime = (s) => {
-    const away = [...people.values()].filter((p) => ["rest", "read", "brew", "view", "study"].includes(p.place[0]) && p !== s).length, now = s.place[0];
-    if (["desk", "mine", "meeting", "stage", "line", "way"].includes(now)) { if (away >= 6) return ["desk", s.desk]; s.until = 0; }
+    const now = s.place[0];
+    if (["desk", "mine", "meeting", "stage", "line", "way"].includes(now)) { if (clock < (s.leave ??= clock + 1 + Math.random() * 14)) return ["desk", s.desk]; s.until = 0; }
     if (clock < (s.until ?? 0)) return s.place;
     const next = now === "brew" ? "rest" : now === "read" ? (Math.random() < 0.5 ? "study" : "brew") : ["brew", "read", "view", "brew", "read"][Math.floor(Math.random() * 5)];
     s.until = clock + (next === "brew" ? 7 : next === "view" ? 14 : 30 + Math.random() * 35);
-    if (now === "rest" && Math.random() < 0.45) { s.lastWork = clock - REST_AFTER + 40 + Math.random() * 60; return ["desk", s.desk]; }
     const place = pickSeat(s, next, Math.floor(Math.random() * office.seats[next].length));
     return place[1] < 0 ? pickSeat(s, "rest", s.order) : place;
   };
@@ -294,7 +435,10 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     if (s.agent.id === "pa") return ["pa", 0];
     if (data.meeting && (!s.agent.room || presenter === s.agent.id)) return presenter === s.agent.id ? ["stage", 0] : pickSeat(s, "meeting", s.order);
     if (called.has(s.agent.id)) return pickSeat(s, "mine", 0);
-    if (s.busy || clock - s.lastWork < REST_AFTER) return ["desk", s.desk];
+    const trip = data.visits?.[s.agent.id]; // their task needs one of your books, so they fetch it first
+    if (trip && s.trip !== trip.at) { s.trip = trip.at; s.tripEnd = clock + 24; s.rush = true; }
+    if (clock < (s.tripEnd ?? 0) && trip && data.onBreak) { const i = data.shelf.sections.findIndex((x) => x.id === trip.section); if (s.place[0] === "read") return s.place; if (!takenBy(`read ${i}`)) return ["read", i]; }
+    if (s.busy || !data.onBreak) { s.leave = undefined; return ["desk", s.desk]; } // outside the break everybody works at their desk
     return breakTime(s);
   };
   const standing = { stage: "stand", line: "stand", read: "stand", brew: "stand", view: "stand" };
@@ -337,11 +481,17 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
       if (agent.id === "pa") { s.body.setTag(agent.name, "Your assistant"); const key = JSON.stringify(agent.screen); if (s.screenKey !== key) { s.screenKey = key; paintHelp(agent.screen ?? {}); } return; }
       const info = screenFor(agent.id);
       s.worried = info.worried; s.busy = info.live; if (info.live) s.lastWork = clock;
-      s.body.setTag(agent.name, info.live ? "Working" : s.place[0] === "stage" ? "Presenting" : data.meeting ? "In the meeting" : s.place[0] === "mine" ? "In your office" : s.place[0] === "read" || s.place[0] === "study" ? "Reading" : s.place[0] === "rest" || s.place[0] === "brew" ? "Coffee break" : agent.title ?? agent.role[0].toUpperCase() + agent.role.slice(1));
+      s.body.setTag(agent.name, info.live && data.visits?.[agent.id] ? "Using your library" : info.live ? "Working" : s.place[0] === "stage" ? "Presenting" : data.meeting ? "In the meeting" : s.place[0] === "mine" ? "In your office" : s.place[0] === "read" || s.place[0] === "study" ? "Reading" : s.place[0] === "rest" || s.place[0] === "brew" ? "Coffee break" : agent.title ?? agent.role[0].toUpperCase() + agent.role.slice(1));
       const key = JSON.stringify([agent.name, info]);
-      if (s.screenKey !== key) { s.screenKey = key; paint(office.desks[s.desk], agent, info); }
+      if (s.screenKey !== key) {
+        s.screenKey = key;
+        const old = s.live?.info; // the words that are already on the monitor stay, and the new ones are typed after them
+        if (!info.live) { s.live = null; paint(office.desks[s.desk], agent, info); }
+        else s.live = { info, shown: old?.title === info.title && info.text.startsWith(old.text.slice(0, 80)) ? Math.min(s.live.shown, info.text.length) : Math.max(0, info.text.length - 160), at: 0 };
+      }
     });
     for (const team of Object.keys(office.boards)) if (state.boards?.[team]) paintBoard(team, state.boards[team]);
+    if (state.shelf) paintShelves(state.shelf);
     const board = state.jobs.slice(0, 4).map((j) => `${j.title.slice(0, 36)}: ${j.running ? "in progress" : j.steps.some((x) => x.status === "failed") ? "needs help" : "ready"}`);
     if (boardKey !== board.join()) { boardKey = board.join(); office.writeBoard(board.length ? board : ["No work yet"]); }
     const taken = new Set([...people.values()].map((p) => p.desk));
@@ -368,6 +518,17 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     });
     g.fillStyle = "#dfe9ef"; font(28); g.fillText(info.note, 36, h - 32, w - 72); b.texture.needsUpdate = true;
   }
+  /** Type the new words on the monitors, a few letters at a time. One monitor per frame is enough. */
+  let typist = 0;
+  function typeOn() {
+    const busy = [...people.values()].filter((s) => s.live); if (!busy.length) return;
+    const s = busy[typist++ % busy.length], l = s.live, dt = clock - l.at;
+    if (dt < 0.07 || s.body.root.position.distanceTo(you) > 16) return;
+    const left = l.info.text.length - l.shown, can = !s.body.walking && s.place[0] === "desk"; l.at = clock;
+    if (left > 0 && can) l.shown += Math.min(left, Math.max(1, Math.ceil(Math.max(14, left / 1.6) * Math.min(dt, 0.3))));
+    const caret = clock % 1 < 0.6 || left > 0, key = `${l.shown}${caret}`; if (l.key === key) return; l.key = key;
+    paint(office.desks[s.desk], s.agent, { ...l.info, text: l.info.text.slice(0, l.shown), caret });
+  }
   function paint(desk, agent, info) {
     const g = desk.canvas.getContext("2d"); desk.shown = "on";
     g.fillStyle = "#f7fafb"; g.fillRect(0, 0, 512, 300); g.fillStyle = info.live ? "#2d6f8f" : "#44606e"; g.fillRect(0, 0, 512, 46);
@@ -375,12 +536,13 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     g.fillStyle = "#22313a"; g.font = "20px 'Noto Sans', sans-serif";
     const lines = []; let line = "";
     for (const word of info.text.replace(/\s+/g, " ").split(" ")) { if (g.measureText(line + word).width > 475) { lines.push(line); line = ""; } line += word + " "; }
-    lines.push(line); (info.live ? lines.slice(-8) : lines.slice(0, 8)).forEach((l, i) => g.fillText(l, 16, 80 + i * 28, 480));
+    lines.push(line); const shown = info.live ? lines.slice(-8) : lines.slice(0, 8); shown.forEach((l, i) => g.fillText(l, 16, 80 + i * 28, 480));
+    if (info.caret) { const last = shown.at(-1).trimEnd(); g.fillStyle = "#2d6f8f"; g.fillRect(19 + Math.min(476, g.measureText(last).width), 62 + (shown.length - 1) * 28, 10, 23); }
     desk.texture.needsUpdate = true;
   }
 
   // ---- Frame loop. Lowers the sharpness by itself if the computer struggles. ----
-  let quality = Math.min(devicePixelRatio, 1.5), slow = 0, fast = 0, last = performance.now(), near = null, roomNow = "", frames = 0, since = last, fps = 0;
+  let moving = false, quality = Math.min(devicePixelRatio, 1.5), slow = 0, fast = 0, last = performance.now(), near = null, roomNow = "", frames = 0, since = last, fps = 0;
   const resize = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; renderer.setPixelRatio(quality); renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 75 : 62; camera.updateProjectionMatrix(); };
   new ResizeObserver(resize).observe(canvas); resize();
   function frame(now) {
@@ -395,23 +557,24 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     const f = (keys.has("f") ? 1 : 0) - (keys.has("b") ? 1 : 0), r = (keys.has("r") ? 1 : 0) - (keys.has("l") ? 1 : 0), p = you;
     const sx = p.x, sz = p.z;
     if (act) playAct(dt);
-    if (me.walking && !me.path.some((q) => q.act || q.chair)) { const p = me.path[0], want = Math.atan2(-(p.x - you.x), -(p.z - you.z)); if (!drag) yaw += Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw)) * Math.min(1, dt * 1.6); } // the view follows a long walk
-    if ((f || r) && !onStage && !act) { goal = null; stand(); }
+    if (me.walking && !me.path.some((q) => q.act || q.chair)) { const p = me.path[0], want = Math.atan2(-(p.x - you.x), -(p.z - you.z)); if (!drag) yaw += Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw)) * Math.min(1, dt * 2.4); } // the view follows a long walk
+    if ((f || r) && !onStage && !act) { goal = null; stand(); if (!moving) onMove(); }
+    moving = Boolean(f || r);
     if (goal) {
-      const dx = goal.x - p.x, dz = goal.z - p.z, d = Math.hypot(dx, dz), step = Math.min(d, 2.6 * dt), x = p.x + (dx / d) * step, z = p.z + (dz / d) * step, before = p.x + p.z * 1000;
-      if (d > 0.05 && free(x, p.z)) p.x = x; if (d > 0.05 && free(p.x, z)) p.z = z;
-      goal.left -= dt; if (d <= 0.05 || goal.left < 0 || before === p.x + p.z * 1000) { const then = goal.then; goal = null; then?.(); } // arrived, or stopped by a wall or furniture
+      const dx = goal.x - p.x, dz = goal.z - p.z, d = Math.hypot(dx, dz), go = Math.min(d, 2.6 * dt), from = [p.x, p.z];
+      if (d > 0.05) step(p, (dx / d) * go, (dz / d) * go);
+      goal.left -= dt; if (d <= 0.05 || goal.left < 0 || Math.hypot(p.x - from[0], p.z - from[1]) < go * 0.12) goal = null; // arrived, or stopped by a wall or furniture
     }
     lookUnderMouse();
-    const spot = goal || drag || onStage || act || watching || hover || intro || me.walking ? null : floorPoint(); arrow.visible = Boolean(spot);
+    const spot = goal || drag || onStage || act || watching || hover || intro || lens || me.walking ? null : floorPoint(); arrow.visible = Boolean(spot);
     if (spot) { arrow.position.x = spot.x; arrow.position.z = spot.z; arrow.rotation.y = spot.yaw; }
     if (seat) { const e = Math.min(1, dt * 5); p.x += (seat.c.x - p.x) * e; p.z += (seat.c.z - p.z) * e; }
     if ((f || r) && !onStage && !act) {
-      const v = (2.9 * dt) / Math.hypot(f, r), x = p.x + (-Math.sin(yaw) * f + Math.cos(yaw) * r) * v, z = p.z + (-Math.cos(yaw) * f - Math.sin(yaw) * r) * v;
-      if (free(x, p.z)) p.x = x; if (free(p.x, z)) p.z = z;
+      const v = (2.9 * dt) / Math.hypot(f, r); step(p, (-Math.sin(yaw) * f + Math.cos(yaw) * r) * v, (-Math.cos(yaw) * f - Math.sin(yaw) * r) * v);
     }
+    { const mx = p.x - sx, mz = p.z - sz, far = Math.hypot(mx, mz); manners(dt, far > 0.002 ? [mx / far, mz / far] : null); }
     moveYou(dt, p.x - sx, p.z - sz);
-    office.moveChairs(dt);
+    office.moveChairs(dt); typeOn();
 
     let best = null, bestD = 2.6;
     for (const s of people.values()) {
@@ -439,7 +602,9 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
 
   const api = {
     update,
-    goTo(name) { me.path = []; me.reach = me.carry = null; goal = null; seat = null; watching = false; const [x, z, a] = office.spots[name]; you.set(x, 1.62, z); me.root.rotation.y = me.face = a + Math.PI; yaw = view.yaw = a; pitch = view.pitch = -0.04; },
+    /** The camera leaves the screen again. */
+    leaveScreen() { lens = null; },
+    goTo(name) { lens = null; lensK = 0; me.path = []; me.reach = me.carry = null; goal = null; seat = null; watching = false; const [x, z, a] = office.spots[name]; you.set(x, 1.62, z); me.root.rotation.y = me.face = a + Math.PI; yaw = view.yaw = a; pitch = view.pitch = -0.04; },
     /** Go and stand next to someone, wherever they are. */
     visit(id) {
       const s = people.get(id); if (!s) return;
@@ -454,7 +619,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     },
     select(id) { selected = id; },
     thinking(id) { pondering = id; },
-    sit, get sitting() { return Boolean(seat || (me.walking && me.path.some((q) => q.act === "pull" && q.to))); }, greet, takeBook,
+    sit, get sitting() { return Boolean(seat || (me.walking && me.path.some((q) => q.act === "pull" && q.to))); }, greet, takeBook, closeBook, toLaptop, probe: (x, y) => { const h = hitAt(new THREE.Vector2(x, y)); return h && Object.fromEntries(Object.entries(h).map(([k, v]) => [k, v?.agent?.name ?? v?.key ?? v?.name ?? Boolean(v)])); }, useDoor: (room) => useDoor(office.doors.find((d) => d.room === room)),
     /** Everyone stands in the entrance hall, facing you. */
     gather() { intro = true; called.clear(); for (const s of people.values()) { s.body.path = []; s.body.carry = s.body.reach = null; s.place = ["line", s.order]; settle(s); s.body.root.rotation.y = s.body.face; } this.goTo("entrance"); you.set(-0.5, 1.62, 13.5); eye.set(1.7, 2, 15); eyeTo.set(-0.3, 1.2, 10); },
     get gathered() { return intro; },
@@ -497,6 +662,14 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     talking(id, on) { const s = people.get(id); if (s) s.body.talking = on; },
     isFemale: (id) => people.get(id)?.body.look.female ?? true,
     look(id) { const s = people.get(id); if (!s) return; const t = s.body.root.position; yaw = Math.atan2(you.x - t.x, you.z - t.z); yaw = view.yaw + Math.atan2(Math.sin(yaw - view.yaw), Math.cos(yaw - view.yaw)); pitch = -0.12; },
+    /** For tests: walk every route between the seats on paper, and list the ones that cut through something. */
+    audit() {
+      const bad = [], spots = Object.entries(office.seats).flatMap(([room, l]) => l.map((c, i) => { const e = sitDown(c)[0]; return { n: `${room} ${i}`, p: Array.isArray(e) ? e : [e.x, e.z] }; })), hubs = [[0, 5], [0, -20], ...spots.filter((_, i) => i % 5 === 0).map((s) => s.p)];
+      for (const s of spots) for (const h of hubs) for (const [a, b] of [[s.p, h], [h, s.p]]) { let from = a; for (const q of route(a, b)) { const n = Math.ceil(Math.hypot(q[0] - from[0], q[1] - from[1]) / 0.08); for (let i = 1; i < n; i++) { const x = from[0] + ((q[0] - from[0]) * i) / n, z = from[1] + ((q[1] - from[1]) * i) / n; if (office.colliders.some((c) => x > c.x1 && x < c.x2 && z > c.z1 && z < c.z2)) { bad.push(`${s.n}: ${a === s.p ? "from" : "to"} at ${x.toFixed(1)},${z.toFixed(1)}`); break; } } from = q; } }
+      return [...new Set(bad)];
+    },
+    /** For tests: the closest two people who are on their feet, and anyone inside a wall or table. */
+    crowd() { const up = [{ n: "You", p: me.root.position, on: !seat && !me.walking }, ...[...people.values()].filter((s) => upright(s) && (!s.body.path[0] || plain(s.body.path[0]))).map((s) => ({ n: s.agent.name, p: s.body.root.position, on: s.body.walking }))]; let min = [9]; up.forEach((a, i) => up.slice(i + 1).forEach((b) => { const d = Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z); if (d < min[0]) min = [+d.toFixed(2), a.n, b.n]; })); return { min, inside: up.filter((a) => a.on && office.colliders.some((c) => a.p.x > c.x1 && a.p.x < c.x2 && a.p.z > c.z1 && a.p.z < c.z2)).map((a) => a.n), held: [...people.values()].filter((s) => s.body.hold).map((s) => s.agent.name) }; },
     stats: () => ({ fps, quality, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, places: Object.fromEntries([...people.values()].map((s) => [s.agent.name, [s.place.join(" "), s.body.walking, ...s.body.root.position.toArray().map((n) => +n.toFixed(1)), s.body.path.length]])), me: [seat?.key ?? "", me.pose, onStage, watching, act?.kind ?? ""], at: you.toArray().map((n) => +n.toFixed(2)) }),
   };
   return api;

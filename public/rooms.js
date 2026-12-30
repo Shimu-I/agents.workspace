@@ -3,7 +3,7 @@
 // Units are meters. Everything that never moves is merged by material, so the
 // whole building is only a few dozen draw calls.
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 const H = 3.4; // ceiling height
@@ -60,8 +60,8 @@ export function buildOffice(scene) {
   const stack = [root];
   const top = () => stack[stack.length - 1];
   const put = (mat, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    for (const name of Object.keys(g.attributes)) if (!["position", "normal", "uv"].includes(name)) g.deleteAttribute(name);
+    for (const name of Object.keys(geo.attributes)) if (!["position", "normal", "uv"].includes(name)) geo.deleteAttribute(name);
+    const g = geo.index ? geo.clone() : mergeVertices(geo); // corners are shared, so the graphics chip has less to do
     g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z)).applyMatrix4(top());
     if (!bins.has(mat)) bins.set(mat, []);
     bins.get(mat).push(g);
@@ -184,10 +184,11 @@ export function buildOffice(scene) {
     for (const y of [low, mid, high]) box(mats.black, len, 0.06, 0.09, x, y, 0.02);
   };
   /** A doorway with a coloured frame, and a tinted glass door that stands open into the room. */
+  const glassDoors = []; // where every glass door stands
   const doorway = (width, x, hinge = 1) => {
     for (const s of [-1, 1]) box(mats.door, 0.1, 2.5, 0.17, x + (s * width) / 2, 1.25, 0); box(mats.door, width + 0.1, 0.1, 0.17, x, 2.5, 0);
     at(x + hinge * (width / 2 - 0.02), 0, -0.08, Math.PI / 2, () => {
-      const w = width - 0.12, mid = w / 2; put(mats.doorGlass, new THREE.PlaneGeometry(w, 2.36), mid, 1.23, 0);
+      const w = width - 0.12, mid = w / 2; glassDoors.push({ ...world(mid, 0), w }); put(mats.doorGlass, new THREE.PlaneGeometry(w, 2.36), mid, 1.23, 0);
       for (const e of [0.03, w - 0.03]) box(mats.door, 0.06, 2.4, 0.05, e, 1.23, 0); for (const y of [0.06, 2.4]) box(mats.door, w, 0.08, 0.05, mid, y, 0);
       for (const f of [-1, 1]) box(mats.white, 0.035, 0.6, 0.035, w - 0.13, 1.1, f * 0.06); block(w, 0.05, mid);
     });
@@ -218,13 +219,17 @@ export function buildOffice(scene) {
 
   // ---- Hallway (x from -2.2 to 2.2, z from 8 to -33) ----
   at(-2.2, 0, 2.5, Math.PI / 2, () => { solid(1.6, -4.7); glassWall(6.95, -0.425); doorway(1.3, 3.7); glassWall(1.15, 4.925); }); // your office, z = 2.5 - x here
-  for (const z of [1, 2.2]) { box(mats.black, 0.03, 1, 0.75, -2.12, 1.7, z); box(mats.fabric, 0.034, 0.86, 0.6, -2.118, 1.7, z); box(mats.white, 0.038, 0.4, 0.3, -2.116, 1.6, z + 0.08, 0.5); }
   at(-2.2, 0, 0, Math.PI / 2, () => { glassWall(8.8, 9.4); doorway(1.2, 4.4); solid(0.8, 3.4);
     glassWall(1.35, 14.675); doorway(1.3, 16); glassWall(6.85, 20.075); glassWall(1.85, 24.425); doorway(1.3, 26); glassWall(6.35, 29.825); }); // office side, z = -x here
   at(2.2, 0, 0, -Math.PI / 2, () => { glassWall(4.6, 5.7); doorway(1.4, 2.7, -1); solid(6, -1); doorway(1.4, -5.7); glassWall(1, -4.5); glassWall(7.6, -10.2);
     glassWall(1.35, -14.675); doorway(1.3, -16); glassWall(6.85, -20.075); glassWall(1.85, -24.425); doorway(1.3, -26); glassWall(6.35, -29.825); }); // z = x here
   // Room names: a sign above each door, and one that sticks out so you can read it from far down the hall.
-  for (const [name, side, z] of [["Office", -1, -4.4], ["Meeting room", 1, -5.7], ["Cafe", 1, 2.7], ["My office", -1, -1.2], ["Library", -1, -16], ["Research", 1, -16], ["Documents", -1, -26], ["Newsroom", 1, -26]]) {
+  // Clicking a sign, or the upper part of a door, walks you in or out.
+  const doors = [], doorTarget = (door, w, h, d, x, y, z, isSign) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ visible: false })); m.position.set(x, y, z); scene.add(m); door.targets.push(m); m.isSign = isSign; };
+  for (const [name, side, z, room] of [["Office", -1, -4.4, "office"], ["Meeting room", 1, -5.7, "meeting"], ["Cafe", 1, 2.7, "rest"], ["My office", -1, -1.2, "mine"], ["Library", -1, -16, "library"], ["Research", 1, -16, "research"], ["Documents", -1, -26, "document"], ["Newsroom", 1, -26, "news"]]) {
+    const door = { name, side, z, room, out: [side * 0.9, z], targets: [] }; doors.push(door);
+    const leaf = glassDoors.reduce((a, b) => (Math.hypot(b.x - side * 2.8, b.z - z) < Math.hypot(a.x - side * 2.8, a.z - z) ? b : a)); doorTarget(door, leaf.w, 2.4, 0.12, leaf.x, 1.23, leaf.z);
+    doorTarget(door, 0.3, 1.2, 1.25, side * 2.2, 1.9, z); door.targets.at(-1).isOpening = true; doorTarget(door, 0.16, 0.5, 1.75, side * 2.13, 2.85, z, true); doorTarget(door, 1.46, 0.44, 0.1, side * 1.42, 2.42, z + 0.95, true);
     const plate = (g, w, h) => { g.fillStyle = "#1c3f57"; g.fillRect(0, 0, w, h); g.fillStyle = "#7cc3de"; g.fillRect(0, h - 0.035, w, 0.035); words(g, name, w / 2, h * 0.66, h * 0.5, "#ffffff", 600, "center"); };
     sign(1.7, 0.42, side * 2.125, 2.85, z, -side * Math.PI / 2, plate);
     const x = side * 1.42, at2 = z + 0.95; box(mats.black, 1.44, 0.4, 0.05, x, 2.42, at2); box(mats.black, 0.03, H - 2.6, 0.03, x, (H + 2.6) / 2, at2);
@@ -342,7 +347,7 @@ export function buildOffice(scene) {
     cyl(mats.black, 0.08, 0.09, 0.02, -1.05, 0.79, 0, 18); cyl(mats.black, 0.008, 0.008, 0.42, -1.05, 1, 0, 6, 0, 0, 0.12); box(mats.black, 0.34, 0.025, 0.07, -0.95, 1.21, 0, 0, 0, -0.08); box(mats.glow, 0.28, 0.008, 0.045, -0.95, 1.195, 0, 0, 0, -0.08);
   });
   { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.33, 0.21), new THREE.MeshBasicMaterial({ map: canvasTexture(330, 210, (g, w, h) => { g.fillStyle = "#f3f7f6"; g.fillRect(0, 0, w, h); g.fillStyle = "#0f6466"; g.fillRect(0, 0, w, 26); [70, 110, 52, 128, 92].forEach((b, i) => g.fillRect(150 + i * 33, 190 - b, 22, b)); g.lineWidth = 16; g.strokeStyle = "#cfdedb"; g.beginPath(); g.arc(75, 115, 40, 0, 7); g.stroke(); g.strokeStyle = "#0f6466"; g.beginPath(); g.arc(75, 115, 40, -1.57, 2.6); g.stroke(); }) })); m.position.set(-6.4, 0.907, 4.6); m.rotation.x = -0.2; scene.add(m); }
-  const laptop = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.26), new THREE.MeshBasicMaterial({ visible: false })); laptop.position.set(-6.4, 0.9, 4.66); scene.add(laptop);
+  const laptop = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.34), new THREE.MeshBasicMaterial({ visible: false })); laptop.position.set(-6.4, 0.9, 4.66); scene.add(laptop);
   const mySeat = { ...chairAt(-6.4, 5.24, Math.PI, 0.78, "boss"), room: "mine" }; shellChair(-5.7, 3.3, 0); shellChair(-7.1, 3.3, 0);
   rug(6.4, 3.4, -6.4, 0.9); sofa(-8.6, 0.9, Math.PI / 2, 2.1); sofa(-4.3, 0.25, -Math.PI / 2, 1.05); sofa(-4.3, 1.55, -Math.PI / 2, 1.05);
   box(mats.wood, 0.95, 0.05, 1.5, -6.45, 0.42, 0.9); for (const a of [-1, 1]) for (const b of [-1, 1]) box(mats.white, 0.05, 0.4, 0.05, -6.45 + a * 0.42, 0.2, 0.9 + b * 0.68); for (const b of [-1, 1]) box(mats.white, 0.84, 0.04, 0.05, -6.45, 0.03, 0.9 + b * 0.68);
@@ -399,12 +404,17 @@ export function buildOffice(scene) {
   roundTable(0, -31.2); shellChair(-0.95, -31.2, Math.PI / 2); shellChair(0.95, -31.2, -Math.PI / 2); bigPlant(-1.75, -32.2); bigPlant(1.75, -32.2);
 
   // ---- Library (x -14 to -2.2, z -23.5 to -14) ----
-  const read = [];
+  const read = [], myShelves = [];
   at(-8.1, 0, -23.5, 0, () => {
     solid(11.8, 0);
     for (const x of [-4.75, -2.62, 2.62, 4.75]) {
       box(mats.oak, 2.1, 2.95, 0.03, x, 1.48, 0.09); for (const s of [-1, 1]) box(mats.oak, 0.05, 2.95, 0.36, x + s * 1.04, 1.48, 0.25); box(mats.oak, 2.1, 0.12, 0.36, x, 0.06, 0.25);
-      [0.14, 0.62, 1.1, 1.58, 2.06, 2.54, 2.95].forEach((y, r) => { box(mats.oak, 2.05, 0.035, 0.35, x, y, 0.25); if (r) box(mats.glow, 1.95, 0.014, 0.03, x, y - 0.026, 0.4); if (r < 6) { const n = 26 + ((r * 5 + x * 3) % 9 | 0); books(x - 0.98, y + 0.02, 0.28, n, true); } });
+      [0.14, 0.62, 1.1, 1.58, 2.06, 2.54, 2.95].forEach((y, r) => { box(mats.oak, 2.05, 0.035, 0.35, x, y, 0.25); if (r) box(mats.glow, 1.95, 0.014, 0.03, x, y - 0.026, 0.4); if (r < 6 && r !== 2 && r !== 3) { const n = 26 + ((r * 5 + x * 3) % 9 | 0); books(x - 0.98, y + 0.02, 0.28, n, true); } });
+      // The two rows at eye level hold your own books. Every book is one real file.
+      const canvas = document.createElement("canvas"); canvas.width = 1200; canvas.height = 564; const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 8;
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 0.94), new THREE.MeshBasicMaterial({ map: texture })), w = world(x, 0.365); mesh.position.set(w.x, 1.588, w.z); scene.add(mesh);
+      const head = document.createElement("canvas"); head.width = 700; head.height = 124; const headTexture = new THREE.CanvasTexture(head); headTexture.colorSpace = THREE.SRGBColorSpace; const top = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.3), new THREE.MeshBasicMaterial({ map: headTexture })), tw = world(x, 0.445); top.position.set(tw.x, 2.74, tw.z); scene.add(top);
+      myShelves.push({ canvas, texture, mesh, head, headTexture, slots: [] });
       read.push({ ...world(x, 0.98, Math.PI), book: true });
     }
     box(mats.navy, 3, 2.95, 0.05, 0, 1.48, 0.1); for (const s of [-1, 1]) box(mats.glow, 0.025, 2.9, 0.03, s * 1.45, 1.48, 0.13);
@@ -420,7 +430,7 @@ export function buildOffice(scene) {
   }
   const nook = curvedSofa(-4.7, -20.6, Math.PI, 1.6, 1.9, 5); cyl(mats.oak, 0.42, 0.42, 0.04, -4.7, 0.4, -20.5, 36); cyl(mats.black, 0.03, 0.18, 0.38, -4.7, 0.2, -20.5); at(-4.7, 0, -20.5, 0, () => block(0.7, 0.7)); smallPlant(-4.75, 0.42, -20.5, 1); pouf(-5.75, -19.75); pouf(-3.75, -19.6, mats.tub);
   at(-8.1, 0, -14, Math.PI, () => { for (const [x, w] of [[-3.6, 3.2], [4.1, 3]]) { box(mats.oak, w, 0.95, 0.34, x, 0.48, 0.3); for (const y of [0.08, 0.5]) { box(mats.navy, w - 0.1, 0.36, 0.02, x, y + 0.2, 0.46); books(x - w / 2 + 0.08, y, 0.4, Math.floor(w / 0.048), true); } box(mats.white, w + 0.04, 0.03, 0.38, x, 0.965, 0.3); block(w, 0.4, x, 0.3); smallPlant(x + 0.9, 0.98, 0.3, 1.3); smallPlant(x - 1, 0.98, 0.3, 1); } });
-  bigPlant(-3, -14.8, 1.1); bigPlant(-13.1, -14.9, 1.2); bigPlant(-3, -22.8, 1.2); for (const z of [-17, -21.5]) beam(-14, z, -2.2, z);
+  bigPlant(-3, -14.8, 1.1); bigPlant(-13.1, -14.9, 1.2); for (const z of [-17, -21.5]) beam(-14, z, -2.2, z);
   let shelves; { const m = new THREE.Mesh(new THREE.BoxGeometry(11.4, 2.9, 0.4), new THREE.MeshBasicMaterial({ visible: false })); m.position.set(-8.1, 1.45, -23.2); scene.add(m); shelves = m; }
   at(-8.6, 0, -14.3, Math.PI, () => { desks.push({ ...workDesk(false), team: "library" }); block(1.7, 0.85, 0, 0.42); });
 
@@ -448,7 +458,13 @@ export function buildOffice(scene) {
 
   // Merge everything
   const merge = (map, target) => { for (const [mat, list] of map) { const m = target(mergeGeometries(list), mat); if (mat === mats.shade) m.renderOrder = 1; if (mat === mats.glass || mat === mats.doorGlass) m.renderOrder = 2; scene.add(m); } };
-  for (const set of parts) merge(set, (g, mat) => { const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; return m; });
+  // One piece for each area, so everything behind you is skipped.
+  const areas = new Map();
+  for (const set of parts) for (const [mat, list] of set) for (const g of list) {
+    g.computeBoundingBox(); const c = g.boundingBox.getCenter(new THREE.Vector3()), key = `${c.x < -2.2 ? 0 : c.x > 2.2 ? 2 : 1} ${c.z > 3 ? 0 : c.z > -4 ? 1 : c.z > -14 ? 2 : c.z > -23.5 ? 3 : 4}`;
+    if (!areas.has(key)) areas.set(key, new Map()); const area = areas.get(key); if (!area.has(mat)) area.set(mat, []); area.get(mat).push(g);
+  }
+  for (const area of areas.values()) merge(area, (g, mat) => { const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; return m; });
   const copies = {};
   for (const kind of Object.keys(kinds)) {
     const list = moving.filter((c) => c.kind === kind); bins = new Map(); kinds[kind](); copies[kind] = [];
@@ -461,7 +477,7 @@ export function buildOffice(scene) {
   moveChairs(0);
 
   return {
-    colliders, desks, writeBoard, showSlide, screens, laptop, assistant, boards, shelves, moving, moveChairs,
+    colliders, doors, desks, writeBoard, showSlide, screens, laptop, assistant, boards, shelves, myShelves, moving, moveChairs,
     /** Where you stand to present, and the camera that shows you and your slides. */
     stage: { x: 8.75, z: -12.75, ry: -0.3, camera: [7.15, 1.85, -8.9], look: [7.2, 1.5, -13.7], audience: [6.3, 2.6, -7], watch: [7.35, 1.3, -13.7] },
     /** More places where only you sit. */
@@ -474,6 +490,6 @@ export function buildOffice(scene) {
       read, brew: [{ x: 11.3, z: -2.95, ry: Math.PI }], view: [{ x: 0.75, z: 0.75, ry: Math.PI / 2 }, { x: 0.75, z: -1.65, ry: Math.PI / 2 }],
     },
     /** Where you stand and look when you use a room button. */
-    spots: { entrance: [0, 12.6, 0], office: [-3.6, -4.3, 0.95], meeting: [6.8, -6.1, 0], rest: [3.6, 3.9, -0.95], mine: [-5, -1.1, 2.95], library: [-4.4, -16.5, 1.05], research: [3.2, -15.9, -0.95], document: [-3.2, -25.9, 0.95], news: [3.2, -25.9, -0.95] },
+    spots: { entrance: [0, 12.6, 0], office: [-5.9, -5.7, 0.75], meeting: [6.8, -6.1, 0], rest: [3.6, 3.9, -0.95], mine: [-5, -1.1, 2.95], library: [-6, -17, 1.0], research: [5.4, -17.2, -0.95], document: [-5.4, -27.2, 0.95], news: [5.4, -27.2, -0.95] },
   };
 }
