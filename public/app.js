@@ -390,7 +390,16 @@ const hands = new Set();
 function drawHands() {
   if (!state.meeting) hands.clear();
   for (const id of hands) if (!nameOf(id)) hands.delete(id);
-  office?.hands(hands);
+  // The question round after you explain a plan: who is thinking, who has a question, and for whom it is clear.
+  const round = state.round, busy = round?.list.some((s) => ["thinking", "ready", "asking"].includes(s.state));
+  office?.hands(new Set([...hands, ...(round?.list.filter((s) => ["ready", "asking"].includes(s.state)).map((s) => s.id) ?? [])]));
+  if (round && !hands.size) {
+    const says = { thinking: ["dots", "thinks about it"], ready: ["hand", "has a question"], asking: ["chat", "asks you now"], clear: ["yes", "understands it"], doubt: ["warn", "will write to you"] };
+    $("#hands").hidden = false; $("#hands").classList.add("round");
+    put($("#hands"), `<div class="seats">${round.list.map((s) => `<span class="${s.state}" data-tip="${esc(nameOf(s.id))} ${says[s.state][1]}" aria-label="${esc(nameOf(s.id))} ${says[s.state][1]}">${face(s.id, 0, "small")}<i>${icon(says[s.state][0])}</i><small>${esc(nameOf(s.id))}</small></span>`).join("")}</div>${round.asking ? `<button id="round-next">${icon("leave")}<span>Next person</span></button>` : busy ? "" : `<button id="round-end">${icon("yes")}<span>End the meeting</span></button>`}`);
+    return;
+  }
+  $("#hands").classList.remove("round");
   $("#hands").hidden = !hands.size;
   put($("#hands"), `<b>Who may speak?</b>${[...hands].map((id) => `<button data-allow="${esc(id)}">${esc(nameOf(id))}</button>`).join("")}${hands.size > 1 ? '<button class="primary" id="allow-all">Everyone, one by one</button>' : ""}`);
 }
@@ -500,7 +509,7 @@ function invite(what) {
 }
 async function startMeeting(ids) {
   endTalk(); await endSlides(false); for (const a of state.agents) office?.call(a.id, false);
-  await post("/api/meeting", { action: "start", ids }); office?.goTo("meeting");
+  await post("/api/meeting", { action: "start", ids }); await refresh(); office?.goTo("meeting"); // the table is ready for this many people
 }
 /** "Call a meeting with Documents and Leo" */
 function meetingWith(words) {
@@ -635,6 +644,8 @@ document.addEventListener("click", attempt(async (e) => {
   else if (d.post) await onPost(Number(d.post), d.do);
   else if (d.chat) openChat(d.chat);
   else if (d.invite) invite(d.invite);
+  else if (b.id === "round-next") { hush(); await post("/api/round", {}); }
+  else if (b.id === "round-end") $("#meeting-toggle").click();
   else if (b.id === "meet-go") { $("#meet-dialog").close(); await startMeeting([...invited]); }
   else if (d.actWho) { actWho = d.actWho; drawLaptop(); }
   else if (d.deliver) { b.disabled = true; try { toast((await post("/api/deliver", { job: d.deliver })).text); } finally { b.disabled = false; } }

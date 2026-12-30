@@ -13,6 +13,7 @@ import { createJob, isBusy, isRunning, runJob } from "./engine.ts";
 import { model, provider, warmUp } from "./llm.ts";
 import { logWork, teamReport } from "./performance.ts";
 import { emailReady, sendFiles, sendNote, sendReport } from "./report.ts";
+import { endRound, inRound, pass, roundView } from "./round.ts";
 import { appreciate, callIn, giveTurn, meeting, presentSlide, say, shakeHands, showSlide, speech, talk } from "./talk.ts";
 import { MAX_AGENTS, core, conversations, nameFor, record, filePath, hasFile, readFile, roles, save, state, writeFile, type Job, type Role } from "./store.ts";
 
@@ -164,6 +165,8 @@ const actions: Record<string, (body: any) => unknown> = {
     if (!agent) throw new UserError("That agent is not here anymore.");
     return giveTurn(agent);
   },
+  /** In the question round: go to the next person. */
+  "/api/round"() { need(inRound(), "Nobody has a question now."); return pass(); },
   "/api/slide"(b) {
     need(meeting.active, "There is no meeting now.");
     const agent = state.agents.find((a) => a.id === b.agentId);
@@ -188,7 +191,7 @@ const actions: Record<string, (body: any) => unknown> = {
   "/api/meet"(b) {
     const p = state.chat.find((x) => x.id === b.id), agent = state.agents.find((a) => a.id === p?.from), job = state.jobs.find((j) => j.id === p?.job), step = job?.steps[p?.step ?? -1];
     if (!agent) throw new UserError("That agent is not here anymore.");
-    say(agent.id, `Thank you for your time. ${step?.status === "failed" ? `I could not finish ${job!.title}. ${step.error} What would you like me to do?` : job ? `It is about ${job.title}. Is it good for you now, or should I change something?` : "What would you like to talk about?"}`, "talk");
+    say(agent.id, `Thank you for your time. ${step?.status === "failed" ? `I could not finish ${job!.title}. ${step.error} What would you like me to do?` : job ? `It is about ${job.title}. Is it good for you now, or should I change something?` : p?.room === "me" && p.about ? `In our meeting I did not understand one thing. ${p.about}` : "What would you like to talk about?"}`, "talk");
   },
   /** You walk into a room, and its leader tells you how the work is going. The same news is not told again and again. */
   "/api/enter"(b) {
@@ -228,7 +231,7 @@ const actions: Record<string, (body: any) => unknown> = {
       did("me", "meeting", `Called a meeting with ${who}`);
       const first = asked.find((a) => placeOf(state.agents, a).leader) ?? asked[0]!; say(first.id, asked.length > 1 ? "We are coming to the meeting room." : "I am coming to the meeting room.", "meeting");
     } else if (b.action === "end" && meeting.active) {
-      meeting.active = false; meeting.ids = []; did("me", "meeting", "Ended the meeting");
+      meeting.active = false; meeting.ids = []; endRound(); did("me", "meeting", "Ended the meeting");
       if (!meeting.lines.length) return;
       const planner = core().find((a) => a.role === "planner") ?? core()[0]!;
       const job = createJob({ kind: "custom", title: `Meeting notes, ${today()}`, instructions: "Write short meeting notes from this conversation. Use these headings:\n## What we discussed\n## What we decided\n## Tasks (who does what)\n## Problems and limits\nOnly include what was really said." }, planner.id);
@@ -319,7 +322,7 @@ http.createServer(async (req, res) => {
     }
     if (url.pathname === "/api/state") {
       lastSeen = Date.now();
-      return send(200, { agents: state.agents.map((a) => ({ ...a, ...placeOf(state.agents, a), busy: isBusy(a.id) })), chat: recent(), inbox: state.inbox.filter((x) => state.jobs.some((j) => j.id === x.job)), chatRooms, colors, levels, jobs: state.jobs.map((j) => ({ ...j, running: isRunning(j.id) })), news: state.news, daily: state.daily, rest: state.rest, onBreak: onBreak(), meetingIds: meeting.ids, rooms, assistant: { ...assistant, screen: { problems: problems().filter((p) => p.level === "problem").length } }, problems: problems(), shelf: shelves(), visits: Object.fromEntries(Object.entries(visits).filter(([, v]) => Date.now() - v.at < 45_000)), maxAgents: MAX_AGENTS, ai: { provider, model }, emailReady, speech, meeting: meeting.active });
+      return send(200, { agents: state.agents.map((a) => ({ ...a, ...placeOf(state.agents, a), busy: isBusy(a.id) })), chat: recent(), inbox: state.inbox.filter((x) => state.jobs.some((j) => j.id === x.job)), chatRooms, colors, levels, jobs: state.jobs.map((j) => ({ ...j, running: isRunning(j.id) })), news: state.news, daily: state.daily, rest: state.rest, onBreak: onBreak(), meetingIds: meeting.ids, round: roundView(), rooms, assistant: { ...assistant, screen: { problems: problems().filter((p) => p.level === "problem").length } }, problems: problems(), shelf: shelves(), visits: Object.fromEntries(Object.entries(visits).filter(([, v]) => Date.now() - v.at < 45_000)), maxAgents: MAX_AGENTS, ai: { provider, model }, emailReady, speech, meeting: meeting.active });
     }
     if (url.pathname === "/api/team") return send(200, { ...teamReport(), today: dailyReport() });
     if (url.pathname === "/api/library") return send(200, library((url.searchParams.get("q") ?? "").slice(0, 100)));

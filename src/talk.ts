@@ -1,4 +1,5 @@
 import { ask } from "./llm.ts";
+import { doubts, inRound, inTheRound, isPlan, startRound } from "./round.ts";
 import { lookUp, quote } from "./shelf.ts";
 import { conversations, core, nameFor, hasFile, readFile, record, state, type Agent, type Said } from "./store.ts";
 
@@ -67,7 +68,8 @@ function situation(agent: Agent, inMeeting: boolean) {
   const lines = mine.map(({ job, step }) => `- ${step.title} for "${job.title}": ${step.status}${step.error ? ` (${step.error})` : ""}`);
   // Reading is the slow part for a local model, so agents only glance at their latest file.
   const ready = !inMeeting && mine.find(({ job, step }) => ["done", "approved"].includes(step.status) && hasFile(job.id, step.output));
-  return `Your recent work:\n${lines.join("\n") || "- Nothing yet"}${ready ? `\n\nStart of your latest file, ${ready.step.output}:\n<material>\n${readFile(ready.job.id, ready.step.output).slice(0, 700)}\n</material>` : ""}`;
+  const plan = !inMeeting && doubts.get(agent.id);
+  return `${plan ? `Your manager's plan from the last meeting:\n${plan}\n\n` : ""}Your recent work:\n${lines.join("\n") || "- Nothing yet"}${ready ? `\n\nStart of your latest file, ${ready.step.output}:\n<material>\n${readFile(ready.job.id, ready.step.output).slice(0, 700)}\n</material>` : ""}`;
 }
 
 async function answer(agent: Agent, lines: string[], inMeeting: boolean, signal?: AbortSignal, inChat = false) {
@@ -105,6 +107,10 @@ export async function talk(text: string, agent?: Agent): Promise<{ proposal?: Pr
     meeting.lines.push(`Manager: ${text}`);
     const named = guests().filter((a) => new RegExp(`\\b${a.name.replace(/[^\p{L}\p{N} ]/gu, ".")}\\b`, "iu").test(text));
     const invited = named.length ? named : /\b(everyone|everybody|all of you|each of you|each one|one by one)\b/i.test(text) ? guests() : [];
+    if (inRound()) { await inTheRound(text); return {}; }
+    // "Robert, please tell us more" is for Robert. "Robert checks the text on Friday" is part of a plan.
+    const called = named.some((a) => new RegExp(`^${a.name.replace(/[^\\p{L}\\p{N} ]/gu, ".")}(,|\\s+(please|can|could|would|what|how|tell|do|did|are)\\b)`, "iu").test(text.trim()));
+    if (!called && isPlan(text)) { await startRound(); return {}; } // everyone may ask about your plan
     await Promise.all(invited.map((a) => giveTurn(a)));
     return invited.length || mine.signal.aborted ? {} : { hands: guests().map((a) => a.id) };
   }

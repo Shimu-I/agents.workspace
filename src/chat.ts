@@ -8,7 +8,7 @@ import { reply, limits, workRequest } from "./talk.ts";
 import { assistant, leaderOf, placeOf, rooms, teamOf, type Team } from "./teams.ts";
 
 /** One group chat for everyone, and one for each room. */
-export const chatRooms: Record<string, string> = { all: "Everyone", office: "Team office", ...rooms };
+export const chatRooms: Record<string, string> = { all: "Everyone", me: "Personal", office: "Team office", ...rooms };
 const KEEP = 600;
 
 /** Write a message in a group chat. */
@@ -94,7 +94,9 @@ const asksFeeling = /\b(feel|feeling|concerns?|worr(y|ied|ies)|on your mind|how 
 export async function write(room: string, text: string) {
   const before = state.chat.filter((p) => p.room === room).slice(-5);
   post({ room, from: "me", kind: "text", text });
-  const crowd = room === "all" ? state.agents : members(room as Team), named = crowd.filter((a) => new RegExp(`\\b${a.name.replace(/[^\p{L}\p{N} ]/gu, ".")}\\b`, "iu").test(text));
+  const crowd = room === "all" || room === "me" ? state.agents : members(room as Team), named = crowd.filter((a) => new RegExp(`\\b${a.name.replace(/[^\p{L}\p{N} ]/gu, ".")}\\b`, "iu").test(text));
+  // A personal message goes to the person you name, or to the one who wrote last.
+  if (room === "me" && !named.length) { const last = state.agents.find((a) => a.id === before.findLast((p) => p.from !== "me")?.from); if (!last) return void post({ room, from: assistant.id, kind: "text", text: "Please write a name, so I know who your message is for." }); named.push(last); }
   if (wantsFile(text)) { const d = await deliver(named[0] ?? (room as Team | "all"), text); post({ room, from: d.from, kind: "text", text: d.text }); return; }
   if (room === "all" && !named.length) {
     if (asksFeeling.test(text)) return void await shareConcerns(3);

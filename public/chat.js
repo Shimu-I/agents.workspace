@@ -2,7 +2,7 @@
 import { icon } from "./icons.js";
 import { ago, esc } from "./views.js";
 
-const pics = { all: "people", office: "desk", document: "file", research: "search", news: "globe", library: "book" };
+const pics = { all: "people", me: "chat", office: "desk", document: "file", research: "search", news: "globe", library: "book" };
 
 /** Messages that still need you: finished work, a problem, a request to talk, or an offer to start. */
 export function isOpen(p, state) {
