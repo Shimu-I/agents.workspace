@@ -134,3 +134,7 @@ Each problem is also a closed issue on GitHub.
 **31. A plan was understood as "everyone, please speak"**
 - Cause: words like "each of you" inside a plan started a round of opinions.
 - Fix: a longer statement is a plan. Only a question, or a sentence that starts with a name, calls people directly.
+
+**32. The picture was blurry**
+- Cause: on a busy computer, the office lowered the picture to 60 percent of the pixels to stay smooth, and it never went back.
+- Fix: the lowest level is now the real number of pixels of the screen. Normally it draws even more, so edges and signs are clear. After some smooth seconds, it tries the sharper picture again.

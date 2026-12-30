@@ -42,6 +42,7 @@ Every change and new idea goes here, newest day first.
 - People overlapped with the chair they pulled out. Nobody held the chair while they walked around it, so it slid back into them. Now it stays, they stand in front of it, turn, and sit down with their feet in one place.
 - Answers in a chat were sometimes written to the wrong person.
 - A talk could follow me to another room.
+- The picture was blurry. When the computer was busy, the office went down to 60 percent of the pixels and stayed there. Now it never goes below the real pixels of the screen, and it gets sharp again by itself.
 - The arrow on the floor moved away from the cursor. Now it lies exactly under it, and I walk around furniture to reach it.
 - Looking through my own eyes while sitting showed the wall behind me.
 - After leaving a talk with Esc, the keys did not work until I clicked the office.
