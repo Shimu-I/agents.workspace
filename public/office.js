@@ -559,14 +559,18 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     desk.texture.needsUpdate = true;
   }
 
-  // ---- Frame loop. Lowers the sharpness by itself if the computer struggles. ----
-  let moving = false, quality = Math.min(devicePixelRatio, 1.5), slow = 0, fast = 0, last = performance.now(), near = null, roomNow = "", frames = 0, since = last, fps = 0;
+  // ---- Frame loop. When the computer is busy, the picture gets a little simpler, but never below the real pixels of the screen. Later it gets sharp again. ----
+  const sharpest = () => Math.min(2, Math.max(devicePixelRatio, 1.5)), plainest = () => Math.max(1, Math.min(2, devicePixelRatio) * 0.75);
+  let patience = 300; // smooth pictures to wait for before trying a sharper one
+  scene.traverse((o) => { for (const m of [o.material].flat()) if (m?.map) m.map.anisotropy = 8; }); // signs and boards stay clear when you look from the side
+  let moving = false, quality = sharpest(), slow = 0, fast = 0, last = performance.now(), near = null, roomNow = "", frames = 0, since = last, fps = 0;
   const resize = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; renderer.setPixelRatio(quality); renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 75 : 62; camera.updateProjectionMatrix(); };
   new ResizeObserver(resize).observe(canvas); resize();
   function frame(now) {
     const raw = (now - last) / 1000, dt = Math.min(raw, 0.05), steady = Math.min(raw, 0.2); last = now; clock += steady; routed = false;
     if (raw < 0.5) { slow = raw > 0.03 ? slow + 1 : Math.max(0, slow - 1); fast = raw < 0.018 ? fast + 1 : 0; }
-    if (slow > 40 && quality > 0.6) { quality = Math.max(0.6, quality - 0.2); slow = 0; resize(); }
+    if (slow > 40 && quality > plainest()) { quality = Math.max(plainest(), quality - 0.25); slow = fast = 0; patience = Math.min(3600, patience * 2); resize(); }
+    else if (fast > patience && quality < sharpest()) { quality = Math.min(sharpest(), quality + 0.25); slow = fast = 0; resize(); }
     frames++; if (now - since > 1000) { fps = Math.round((frames * 1000) / (now - since)); frames = 0; since = now; }
 
     if (keys.has("al")) turn += dt * 1.9; if (keys.has("ar")) turn -= dt * 1.9;
