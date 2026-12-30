@@ -68,12 +68,13 @@
     <div class="pane">
       <div class="panehead"><button id="lap-back" hidden data-icon="back">Back</button><h2 id="lap-title"></h2><p id="ai" class="hint"></p><button data-close-cover data-icon="close">Close the laptop</button></div>
       <div class="page" id="page"></div>
-      <div class="page" id="page-library" hidden><label class="find"><span class="sr">Search the library</span><input id="lib-q" type="search" placeholder="Search inside every document"></label><div id="lib"></div></div>
+      <div class="page" id="page-library" hidden><label class="find"><span class="sr">Search the library</span><input id="lib-q" type="search" placeholder="Search inside every document"></label><div id="shelves"></div><h2>Files from the office</h2><div id="lib"></div></div>
       <div class="page" id="page-plan" hidden>
         <form class="plans" id="news">
           <article class="plan"><i data-icon="globe"></i><h3>Daily AI news</h3><label class="check"><input type="checkbox" name="enabled"> Every day at <input type="time" name="time" required aria-label="Report time"></label><p class="hint" id="news-hint"></p><button type="button" id="news-now">Make today's report now</button></article>
           <article class="plan"><i data-icon="calendar"></i><h3>Weekly newsletter</h3><label class="check"><input type="checkbox" name="weekly"> Every <select name="day" aria-label="Day of the week"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select></label><label>Topics<input name="topics" maxlength="300" placeholder="solar energy, robotics"></label><label>Sites you prefer<input name="sites" maxlength="200" placeholder="nature.com, bbc.com"></label></article>
           <article class="plan"><i data-icon="helper"></i><h3>Spoken summary</h3><label class="check"><input type="checkbox" name="daily"> Every day at <input type="time" name="dailyTime" required aria-label="Summary time"></label><p class="hint">Your assistant tells you what each person did, when you are in the office.</p><button type="button" id="day-now">Tell me now</button></article>
+          <article class="plan"><i data-icon="cup"></i><h3>Break time</h3><label class="check"><input type="checkbox" name="rest"> Every day at <input type="time" name="restTime" required aria-label="Break time"></label><label class="check">For <select name="restMinutes" aria-label="Length of the break"><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option></select></label><p class="hint">Only then may people go to the cafe or the library. At other times they work at their desks.</p><button type="button" id="break-now"></button></article>
         </form>
       </div>
       <div class="page" id="page-work" hidden><article id="job"></article></div>
@@ -92,10 +93,6 @@
     </div>
   </div></div>
   <div class="stand" aria-hidden="true"></div>
-  <div class="wood" aria-hidden="true">
-    <svg class="plant" viewBox="0 0 120 170"><g fill="none" stroke-linecap="round" stroke-width="13"><path d="M60 110C58 70 40 50 18 40" stroke="#4d8a57"/><path d="M60 110C62 66 78 40 100 28" stroke="#3f7a4b"/><path d="M60 110C60 60 56 34 50 10" stroke="#5c9c66"/><path d="M60 110C70 84 92 76 108 74" stroke="#5c9c66"/><path d="M60 110C48 90 28 84 10 84" stroke="#3f7a4b"/></g><path d="M34 106h52l-7 58H41z" fill="#f1ede6"/><path d="M34 106h52l-1.500 11h-49z" fill="#ddd6ca"/></svg>
-    <svg class="pens" viewBox="0 0 90 130"><g stroke-width="6" stroke-linecap="round"><path d="M34 70L26 14" stroke="#c4473a"/><path d="M45 70V6" stroke="#2f7fa8"/><path d="M56 70l9-52" stroke="#e0a63c"/></g><path d="M22 58h46v66a4 4 0 0 1-4 4H26a4 4 0 0 1-4-4z" fill="#26343c"/></svg>
-  </div>
 </section>
 
 <dialog id="job-dialog"><form method="dialog" id="job-form">
@@ -143,6 +140,17 @@
   <label>Specialty (optional)<textarea name="specialty" rows="3" maxlength="400" placeholder="Machine learning papers, explained with everyday examples"></textarea></label>
   <p class="error" role="alert"></p>
   <menu><button type="button" data-close>Cancel</button><button type="submit" class="primary">Add agent</button></menu>
+</form></dialog>
+<section id="book" hidden aria-label="Open book"><div class="tome"><div class="spread"></div><div class="bookfoot"></div></div></section>
+<dialog id="book-dialog"><form method="dialog" id="book-form">
+  <h2>Add a book</h2>
+  <fieldset class="tabs"><legend class="sr">What do you want to add?</legend><label><input type="radio" name="kind" value="file" checked><span>A file</span></label><label><input type="radio" name="kind" value="idea"><span>An idea or note</span></label></fieldset>
+  <label>Which shelf?<select name="section"></select></label>
+  <label data-kind="file">The file<input type="file" name="file" accept=".pdf,.md,.txt,.csv"></label>
+  <label data-kind="idea" hidden>Title<input name="title" maxlength="100"></label>
+  <label data-kind="idea" hidden>Your idea<textarea name="idea" rows="8"></textarea></label>
+  <p class="error" role="alert"></p>
+  <menu><button type="button" data-close>Cancel</button><button type="submit" class="primary">Put it on the shelf</button></menu>
 </form></dialog>
 <div id="toast" role="status"></div>
 <script type="importmap">{"imports":{"three":"/vendor/build/three.module.js","three/addons/":"/vendor/examples/jsm/"}}</script>

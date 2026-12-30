@@ -30,6 +30,7 @@ const paths = {
   walk: '<circle cx="13" cy="4.500" r="2"/><path d="M13 8l-2 6 4 3 1 4M11 14l-4 7M12.500 9L8 11v3M13.500 9.500l4 3"/>',
   clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>', warn: '<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>', star: '<path d="M12 3.500l2.600 5.500 6 .8-4.400 4.200 1.100 6-5.300-2.900L6.700 20l1.100-6L3.400 9.800l6-.8z"/>',
   code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>', tool: '<path d="M14.500 6.500a4 4 0 0 0-5 5L4 17l3 3 5.500-5.500a4 4 0 0 0 5-5L15 12l-3-3z"/>', book: '<path d="M12 6C9.500 4 6 4 3 5v14c3-1 6.500-1 9 1 2.500-2 6-2 9-1V5c-3-1-6.500-1-9 1zM12 6v14"/>',
+  bulb: '<path d="M9 18h6M10 21h4M8.500 15a6 6 0 1 1 7 0v0.500h-7z"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.500"/><path d="M2 19.500h20"/>', calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>', search: '<circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5.500 5.500"/>',
   file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>', globe: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>', helper: '<path d="M4 13v-1a8 8 0 0 1 16 0v1M4 13h3v5H4zM17 13h3v5h-3zM19 18c0 2-2 3-5 3"/>', inbox: '<path d="M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5"/>',
   turn: '<path d="M12 20V6M7 11l5-5 5 5"/><path d="M4 16a9 5 0 0 0 16 0"/>',

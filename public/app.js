@@ -1,5 +1,6 @@
 import { canListen, hasVoices, hold, hush, listen, setMuted, speak, speaking } from "./voice.js";
 import { dress, icon } from "./icons.js";
+import { createBooks, shelvesView } from "./books.js";
 import { ago, boardView, chain, dayCards, esc, kinds, libraryView, picture, problemsView } from "./views.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -81,7 +82,7 @@ function put(el, html) { if (el.dataset.html !== html) { el.dataset.html = html;
 
 function screenFor(id) {
   const w = latestFor(id);
-  if (id === "l1") return { live: false, title: "Library", text: "Every document of the office is here. Click to search." };
+  if (id === "l1") { const b = state.shelf.books.find((x) => x.state === "reading"); return b ? { live: true, title: "Reading a new book", text: `I am reading "${b.title}" and writing a short summary for you.` } : { live: false, title: "Library", text: "Every document of the office is here. Click to search." }; }
   if (!w) return { live: false, title: "Ready for work", text: "Good day. I have no work yet. Give me something from your laptop, or come and talk to me." };
   if (w.live) return { live: true, title: w.step.progress || w.step.title, text: w.step.draft || w.job.title };
   return { live: false, worried: w.step.status === "failed", title: w.step.output, text: `${stepState(w.step)}: ${w.job.title}. ${w.step.error ?? "Click this screen to open it."}` };
@@ -97,7 +98,7 @@ function roomBoards() {
 }
 
 // ---- Your laptop ----
-let page = "board", libFiles = [], libTopic = "", libQuery = "";
+let shelfOpen = "", page = "board", libFiles = [], libTopic = "", libQuery = "";
 const titles = { board: "Work board", library: "Library", team: "Team", plan: "Schedule", problems: "Problems", work: "" };
 /** Open the laptop on one of its pages. The review panel is shared with the agents' monitors. */
 async function openLaptop(to = "board") {
@@ -117,7 +118,7 @@ function drawLaptop() {
   $("#page").hidden = !["board", "team", "problems"].includes(page); $("#page-library").hidden = page !== "library"; $("#page-plan").hidden = page !== "plan"; $("#page-work").hidden = page !== "work";
   if (page === "board") put($("#page"), boardView(state, { face, done, doneJob }));
   else if (page === "problems") put($("#page"), problemsView(state.problems, state, face));
-  else if (page === "library") put($("#lib"), libraryView(libFiles, libTopic, libQuery));
+  else if (page === "library") { put($("#shelves"), shelvesView(state.shelf, shelfOpen, libQuery)); put($("#lib"), libraryView(libFiles, libTopic, libQuery)); }
 }
 
 // ---- An agent's computer: their own work in a monitor ----
@@ -127,7 +128,7 @@ async function openComputer(id, job, i) {
   pcOf = id; pcBox = "all"; $("#laptop").hidden = true; $("#computer").hidden = false; $("#pc-work").append($("#job"));
   if (job) await open(job.id, i); else { jobId = undefined; await draw(); }
 }
-function closeCovers() { pcOf = null; $("#laptop").hidden = $("#computer").hidden = true; }
+function closeCovers() { office?.leaveScreen(); pcOf = null; $("#laptop").hidden = $("#computer").hidden = true; }
 const boxes = { all: ["All work", "inbox", () => true], now: ["Working on", "clock", (s) => ["working", "waiting"].includes(s.status)], ready: ["Ready for you", "eye", (s) => s.status === "done"], good: ["Approved", "star", (s) => s.status === "approved"], back: ["Sent back", "retry", (s) => s.feedback.length > 0], help: ["Needs help", "warn", (s) => s.status === "failed"] };
 function drawComputer() {
   if (!pcOf) return;
@@ -499,7 +500,8 @@ async function draw() {
   office?.update(state, screenFor);
   drawSit(); drawTalk(); drawNotices(); hearNew();
   const news = $("#news");
-  if (!news.contains(document.activeElement)) { news.enabled.checked = state.news.enabled; news.time.value = state.news.time; const w = state.news.weekly; news.weekly.checked = Boolean(w?.enabled); news.day.value = w?.day ?? 1; news.topics.value = w?.topics ?? ""; news.sites.value = w?.sites ?? ""; news.daily.checked = state.daily.enabled; news.dailyTime.value = state.daily.time; }
+  if (!news.contains(document.activeElement)) { news.rest.checked = state.rest.enabled; news.restTime.value = state.rest.time; news.restMinutes.value = state.rest.minutes; news.enabled.checked = state.news.enabled; news.time.value = state.news.time; const w = state.news.weekly; news.weekly.checked = Boolean(w?.enabled); news.day.value = w?.day ?? 1; news.topics.value = w?.topics ?? ""; news.sites.value = w?.sites ?? ""; news.daily.checked = state.daily.enabled; news.dailyTime.value = state.daily.time; }
+  $("#break-now").textContent = state.onBreak ? "End the break" : "Start a break now";
   $("#news-hint").textContent = state.emailReady ? "Emailed to you when it is ready." : "Saved here only. Email is not set up yet.";
   drawLaptop(); drawComputer();
   if (jobId) await drawJob();
@@ -531,12 +533,16 @@ document.addEventListener("click", attempt(async (e) => {
   else if (d.fix) { const [id, i] = d.fix.split("/"); await post("/api/steps", { job: id, step: Number(i), action: "retry" }); }
   else if (d.copy) { await navigator.clipboard.writeText(d.copy); toast("Copied. Paste it to an AI helper."); }
   else if (d.solved) await post("/api/solved", { key: d.solved });
+  else if (d.shelf) { shelfOpen = shelfOpen === d.shelf ? "" : d.shelf; drawLaptop(); }
+  else if (d.book) await books.show(d.book);
+  else if (b.id === "book-add" || b.id === "idea-add") books.add(shelfOpen, b.id === "idea-add" ? "idea" : "file", state.shelf.sections);
   else if ("topic" in d) { libTopic = d.topic; drawLaptop(); }
   else if (b.id === "lap-back") await openLaptop("board");
   else if (b.id === "pc-back") { jobId = undefined; await draw(); }
   else if (b.id === "pa-open") { closeCovers(); if (state.meeting) throw new Error("End the meeting first, then you can talk to them."); if (introAt >= 0) await everyoneToWork(); office?.goTo("mine"); office?.visit("pa"); startTalk("pa"); }
   else if (b.id === "pa-day") await sendWords("Please tell me about today.");
   else if (b.id === "pa-bugs") await sendWords("Are there any problems?");
+  else if (b.id === "break-now") await post("/api/break", { now: !state.onBreak });
   else if (b.id === "day-now") { closeCovers(); await post("/api/daily", { tell: true }); }
   else if (b.id === "intro-next") introduce(introAt + 1);
   else if (b.id === "intro-skip" || b.id === "intro-work") await everyoneToWork();
@@ -572,7 +578,7 @@ document.addEventListener("click", attempt(async (e) => {
   else if (d.pc) { const [id, i] = d.pc.split("/"); await open(id, Number(i)); }
   else if (b.id === "pc-talk") { const id = pcOf; closeCovers(); office?.visit(id); startTalk(id); }
   else if ("closeCover" in d) closeCovers();
-  else if (d.room) { if (slides.length) await endSlides(false); office?.goTo(d.room); }
+  else if (d.room) { closeCovers(); if (slides.length) await endSlides(false); office?.goTo(d.room); }
   else if (b.id === "enter" || b.id === "enter-quick") {
     entered = true; $("#welcome").remove(); $("#me").hidden = !office; drawNotices();
     if (b.id === "enter" && office && !state.meeting) startIntro(); else { office?.goTo("entrance"); drawTalk(); }
@@ -608,12 +614,14 @@ document.addEventListener("submit", attempt(async (e) => {
 $("#news").addEventListener("change", attempt(async () => {
   const f = $("#news");
   if (f.time.value) await post("/api/news", { enabled: f.enabled.checked, time: f.time.value, weekly: { enabled: f.weekly.checked, day: Number(f.day.value), topics: f.topics.value, sites: f.sites.value } });
+  if (f.restTime.value) await post("/api/break", { enabled: f.rest.checked, time: f.restTime.value, minutes: Number(f.restMinutes.value) });
   if (f.dailyTime.value) await post("/api/daily", { enabled: f.daily.checked, time: f.dailyTime.value });
 }));
 $("#news").addEventListener("submit", (e) => e.preventDefault());
 let searching;
 $("#lib-q").addEventListener("input", (e) => { clearTimeout(searching); searching = setTimeout(attempt(async () => { libQuery = e.target.value.trim(); await loadLibrary(); drawLaptop(); }), 300); });
 
+const books = createBooks({ post, attempt, onClose: () => office?.closeBook() });
 const jobForm = $("#job-form");
 function syncKind() {
   const kind = jobForm.kind.value;
@@ -687,12 +695,15 @@ try {
     onNear(id) { nearId = id; $("#hint").hidden = !entered || !id || introAt >= 0 || Boolean(talkTo) || state?.meeting; if (id) $("#hint").textContent = `E: talk to ${nameOf(id)}   H: shake hands`; },
     onPresent: () => { if (entered) openPresent(); },
     onLaptop: attempt(async () => { if (entered) await openLaptop(); }),
-    onLibrary: attempt(async () => { if (entered) setTimeout(attempt(() => openLaptop("library")), 5200); }),
+    onLibrary: attempt(async () => { if (entered) await openLaptop("library"); }),
+    onBook: attempt(async (id) => { if (entered) await books.show(id); }),
+    onAddBook: (section) => { if (entered) books.add(section, section === "ideas" ? "idea" : "file", state.shelf.sections); },
     onBoard: attempt(async (team) => { if (!entered) return; const job = state.jobs.find((j) => j.kind === team); if (job) await openWork(job.id); else openJobDialog(undefined, team); }),
     onNote: toast,
+    onMove() { if (pcOf || !$("#laptop").hidden) closeCovers(); },
     onArrive(id) { drawRoom(); if (entered && hereRoom === "mine" && !talkTo && !state.meeting && state.agents.filter((a) => office.isCalled(a.id)).length === 1) startTalk(id); },
     onRoom(room) { hereRoom = room; for (const b of document.querySelectorAll("[data-room]")) b.setAttribute("aria-current", b.dataset.room === room); if (state) drawRoom(); },
-    onHover(what) { const t = $("#tip"), [name, label] = { sit: ["chair", "Sit"], present: ["screen", "Present"], computer: ["computer", "See their work"], laptop: ["laptop", "Open your laptop"], library: ["book", "Take a book"], team: ["board", "See this room's work"], talk: ["chat", "Talk"], head: ["heart", "Double-click: well done"] }[what] ?? []; t.hidden = !name || !entered; if (name) t.innerHTML = `${icon(name)}${label}`; },
+    onHover(key) { const [what, more = ""] = key.split(/:(.*)/s), t = $("#tip"), [name, label] = { enter: ["door", `Walk into ${esc(more)}`], leave: ["door", "Walk out"], sit: ["chair", "Sit"], present: ["screen", "Present"], computer: ["computer", "See their work"], laptop: ["laptop", "Open your laptop"], library: ["book", "Look through the library"], book: ["book", esc(more)], addbook: ["task", "Put a book here"], team: ["board", "See this room's work"], talk: ["chat", "Talk"], head: ["heart", "Double-click: well done"] }[what] ?? []; t.hidden = !name || !entered; if (name) t.innerHTML = `${icon(name)}${label}`; },
   });
   window.office = office;
 } catch (e) {
@@ -702,4 +713,7 @@ try {
 setTimeout(() => { if ($("#voice-note")) $("#voice-note").textContent = canListen && hasVoices() ? "Chrome sends your microphone audio to Google to turn it into text." : "Voices work best in Google Chrome. Here you can read and type instead."; }, 1200);
 
 setInterval(() => { for (const c of document.querySelectorAll(".clock")) c.textContent = new Date().toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); }, 1000);
+// The laptop and the monitors open between the menu above and the buttons on both sides.
+new ResizeObserver(() => document.documentElement.style.setProperty("--top", `${$("header").offsetHeight}px`)).observe($("header"));
+new ResizeObserver(() => document.documentElement.style.setProperty("--right", `${$("#room").offsetWidth ? $("#room").offsetWidth + 28 : 20}px`)).observe($("#room"));
 (async function loop() { await refresh(); setTimeout(loop, 1500); })();
