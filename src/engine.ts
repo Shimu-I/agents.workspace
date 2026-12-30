@@ -1,3 +1,4 @@
+import { announce, finished, handOver, needHelp } from "./chat.ts";
 import { randomUUID } from "node:crypto";
 import { ask, inputBudget, type Ask } from "./llm.ts";
 import { core, state, save, writeFile, readFile, hasFile, type Agent, type Job, type Step } from "./store.ts";
@@ -62,11 +63,13 @@ export async function runJob(job: Job, from = 0): Promise<void> {
     for (let i = from; i < job.steps.length; i++) {
       const step = job.steps[i]!;
       const agent = assign(step);
+      if (i === from && !step.feedback.length) announce(job, agent);
       if (i === from) say(agent.id, step.feedback.length ? "Thank you for the feedback. I will improve it now." : `Thank you. I will start on ${job.title} now.`);
       step.agentId = agent.id; step.agentName = agent.name;
       const before = job.steps[i - 1];
       // In a department, the work goes from desk to desk, and you can hear it.
       if (i > from && agent.room && before?.agentName) say(before.agentId!, `${agent.name}, my part is ready. ${step.title} is next.`);
+      if (i > from && before?.agentId) handOver(job, before.agentId, agent, before.title, step.title);
       log(job, `${agent.name} started: ${step.title}`);
       load.set(agent.id, (load.get(agent.id) ?? 0) + 1);
       const turn = (busy.get(agent.id) ?? Promise.resolve()).then(() => runStep(job, step, i, agent));
@@ -75,6 +78,7 @@ export async function runJob(job: Job, from = 0): Promise<void> {
     }
     const last = job.steps.at(-1)!;
     if (last.agentId) say(last.agentId, `${job.title} is ready. Please review it when you have time.`);
+    if (last.agentId) finished(job, last.agentId, job.steps.some((s) => s.feedback.length));
   } catch (err) {
     const step = job.steps.find((s) => s.status === "working" || s.status === "waiting");
     if (step) {
@@ -83,6 +87,7 @@ export async function runJob(job: Job, from = 0): Promise<void> {
       step.tooMuch = err instanceof TooMuch;
       log(job, `${step.agentName ?? "The team"} stopped: ${step.error}`);
       if (step.agentId) logWork({ agentId: step.agentId, title: job.title, task: `${job.kind}: ${step.title}`, result: step.tooMuch ? "tooMuch" : "failed", seconds: workedSeconds(step) });
+      if (step.agentId) needHelp(job, step.agentId, job.steps.indexOf(step), step.error);
       if (step.agentId) say(step.agentId, step.tooMuch ? step.error : `I'm sorry, I could not finish ${job.title}. ${step.error}`);
     }
     if (!(err instanceof TooMuch)) console.error(`[${job.title}]`, err);

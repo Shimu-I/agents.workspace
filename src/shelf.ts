@@ -30,7 +30,7 @@ function memory(key: string): Kept | undefined {
 function keep(key: string, k: Kept) { kept.set(key, k); fs.writeFileSync(path.join(cacheDir, `${key}.json`), JSON.stringify(k)); }
 
 let shelf: Book[] = [], looked = 0;
-function books(): Book[] {
+export function books(): Book[] {
   if (Date.now() - looked < 4000) return shelf;
   looked = Date.now();
   const found: Book[] = [];

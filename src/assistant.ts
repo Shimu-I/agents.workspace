@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { post } from "./chat.ts";
 import { isRunning } from "./engine.ts";
 import { ask, model, provider } from "./llm.ts";
 import { now } from "./performance.ts";
@@ -108,6 +109,7 @@ export function dailyReport(date = day(new Date())) {
 /** She tells you the summary, one person at a time, so you can stop her at any moment. */
 export function tellDay() {
   const r = dailyReport(), active = r.people.filter((p) => p.text), quiet = r.people.length - active.length;
+  post({ room: "all", from: assistant.id, kind: "text", text: [`Today the team finished ${r.finished} ${r.finished === 1 ? "task" : "tasks"}.`, ...active.map((p) => p.text)].join("\n") });
   say(assistant.id, `Here is your summary for today. The team finished ${r.finished} ${r.finished === 1 ? "task" : "tasks"}.`, "talk");
   for (const p of active) say(assistant.id, p.text, "talk");
   say(assistant.id, `${active.length && quiet ? `The other ${quiet} had no work today. ` : active.length ? "" : "Nobody had work today. "}${r.waiting ? `${r.waiting} ${r.waiting === 1 ? "result waits" : "results wait"} for your review. ` : ""}${r.problems ? `There ${r.problems === 1 ? "is 1 problem" : `are ${r.problems} problems`} to look at.` : "Everything is working well."}`, "talk");
@@ -142,7 +144,8 @@ let resting = onBreak();
 /** Tell everyone when the break starts and ends. */
 export function checkBreak() {
   const on = onBreak(); if (on === resting) return; resting = on;
-  say(assistant.id, on ? "It is break time. Please enjoy a coffee or a good book." : "The break is over. Thank you, everyone. Back to our desks, please.");
+  const text = on ? "It is break time. Please enjoy a coffee or a good book." : "The break is over. Thank you, everyone. Back to our desks, please.";
+  say(assistant.id, text); post({ room: "all", from: assistant.id, kind: "text", text });
 }
 export function startWatching() {
   const model = () => void checkModel().then(look), files = () => void checkCode().catch((e) => crash(e, "server"));

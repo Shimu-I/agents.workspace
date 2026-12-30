@@ -4,7 +4,7 @@ import { assistant, staff, type Room } from "./teams.ts";
 
 export type Role = "researcher" | "reviewer" | "planner";
 export const roles: Role[] = ["researcher", "reviewer", "planner"];
-export const MAX_AGENTS = 5;
+export const MAX_AGENTS = 4;
 
 export interface Agent { id: string; name: string; role: Role; specialty: string; /** Which body, hair and voice. */ look: number;
   /** Department staff have a room and a job title. The team office has neither. */ room?: Room; title?: string }
@@ -27,7 +27,18 @@ export interface Job {
 }
 /** One line in the work record, used by the dashboard. Kept even when the job is deleted. */
 export interface Work { at: string; agentId: string; title: string; task: string; result: "done" | "failed" | "tooMuch" | "approved" | "sentBack" | "appreciated"; seconds?: number }
+/** One message in a group chat. "me" is you. A request stays open until you answer it or the work changes. */
+export interface Post {
+  id: number; at: string; room: string; from: string; text: string;
+  kind: "text" | "assigned" | "done" | "help" | "talk" | "offer" | "concern";
+  /** What a concern is about, so nobody says the same thing again and again. */
+  about?: string;
+  job?: string; step?: number; answered?: "yes" | "later"; offer?: { kind: "custom" | "news"; agentId?: string; instructions: string };
+}
 export interface State {
+  chat: Post[];
+  /** PDFs the teams sent to your laptop. */
+  inbox: { id: string; at: string; job: string; name: string; title: string; team: string; from: string; emailed?: boolean; seen?: boolean }[];
   agents: Agent[]; jobs: Job[]; work: Work[];
   news: { enabled: boolean; time: string; lastRun: string; weekly?: { enabled: boolean; day: number; topics: string; sites: string; lastRun: string } };
   /** When your assistant tells you what everyone did today. */
@@ -50,10 +61,10 @@ export const state: State = fs.existsSync(stateFile)
         { id: "a2", name: "Robert", role: "reviewer", specialty: "", look: 1 },
         { id: "a3", name: "Dalia", role: "planner", specialty: "", look: 2 },
       ],
-      jobs: [], work: [], news: { enabled: true, time: "08:00", lastRun: "" }, daily: { enabled: true, time: "18:00", lastRun: "" }, rest: { enabled: false, time: "13:00", minutes: 30 }, reported: [],
+      chat: [], inbox: [], jobs: [], work: [], news: { enabled: true, time: "08:00", lastRun: "" }, daily: { enabled: true, time: "18:00", lastRun: "" }, rest: { enabled: false, time: "13:00", minutes: 30 }, reported: [],
     };
 
-state.rest ??= { enabled: false, time: "13:00", minutes: 30 }; state.work ??= []; state.daily ??= { enabled: true, time: "18:00", lastRun: "" }; // files saved by an older version
+state.chat ??= []; state.inbox ??= []; state.rest ??= { enabled: false, time: "13:00", minutes: 30 }; state.work ??= []; state.daily ??= { enabled: true, time: "18:00", lastRun: "" }; // files saved by an older version
 state.agents = [...state.agents.filter((a) => !a.room), ...staff];
 /** The team office: the people you hire, call to meetings and give free tasks. */
 export const core = () => state.agents.filter((a) => !a.room);

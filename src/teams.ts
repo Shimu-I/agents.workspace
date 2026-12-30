@@ -19,3 +19,15 @@ export const staff: Agent[] = [
 ];
 /** Your personal assistant. She is not part of a team: she looks after the project itself. */
 export const assistant = { id: "pa", name: "Grace", look: 6 };
+
+/** A department, or the team office. */
+export type Team = Room | "office";
+export const teamOf = (a: Agent): Team => a.room ?? "office";
+/** The colour of each team, shown in the name box above every head. */
+export const colors: Record<Team, string> = { office: "#2f6d9b", document: "#75519a", research: "#2a7a4d", news: "#ad5718", library: "#9a3b52" };
+/** At most four people in a team, one below the other. */
+export const levels = ["Leader", "Senior", "Specialist", "Junior"];
+/** In a department, the person who makes the final result leads, and the work comes up from below. In the team office, the first one leads. */
+export function ranked(agents: Agent[], team: Team) { const list = agents.filter((a) => teamOf(a) === team); return team === "office" ? list : list.reverse(); }
+export const leaderOf = (agents: Agent[], team: Team): Agent | undefined => ranked(agents, team)[0];
+export function placeOf(agents: Agent[], a: Agent) { const list = ranked(agents, teamOf(a)), i = list.findIndex((x) => x.id === a.id); return { team: teamOf(a), color: colors[teamOf(a)], level: levels[Math.min(i, levels.length - 1)]!, leader: i === 0, boss: list[i - 1]?.id }; }

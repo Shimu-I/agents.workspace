@@ -3,9 +3,11 @@ import http from "node:http";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { checkBreak, onBreak, askAssistant, checkDay, crash, dailyReport, problems, solved, startWatching, tellDay } from "./assistant.ts";
+import { chatRooms, decided, fillChats, post, recent, roomUpdate, shareConcerns, write } from "./chat.ts";
+import { deliver, wantsFile } from "./deliver.ts";
 import { library } from "./library.ts";
 import { bookFile, openBook, putBook, readMore, shelves, tend, visits } from "./shelf.ts";
-import { assistant, rooms } from "./teams.ts";
+import { assistant, colors, leaderOf, levels, placeOf, rooms, type Team } from "./teams.ts";
 import { createJob, isBusy, isRunning, runJob } from "./engine.ts";
 import { model, provider, warmUp } from "./llm.ts";
 import { logWork, teamReport } from "./performance.ts";
@@ -63,6 +65,7 @@ function startNews(daily: boolean, own?: Pick<Job, "topics" | "sites" | "days">)
   return job;
 }
 
+const greeted = new Map<string, { at: number; news: string }>();
 const actions: Record<string, (body: any) => unknown> = {
   "/api/agents"(b) {
     need(core().length < MAX_AGENTS, `The office has room for ${MAX_AGENTS} agents.`);
@@ -97,7 +100,9 @@ const actions: Record<string, (body: any) => unknown> = {
       need(hasFile(b.from.job, b.from.output), "That teammate's file is missing.");
       content = readFile(b.from.job, b.from.output);
     }
-    const fallback = { document: "Document", research: `Papers about ${instructions.slice(0, 70)}`, paper: "Paper", resume: "Resume review", custom: instructions.length > 70 ? `${instructions.slice(0, 70).replace(/\s+\S*$/, "")}...` : instructions }[b.kind as "paper"];
+    // "Robert, please write a note" becomes "Write a note" in lists.
+    const called = instructions.replace(new RegExp(`^\\s*(?:(?:${state.agents.map((a) => a.name.replace(/[^\p{L}\p{N} ]/gu, ".")).join("|")})\\b[\\s,:]*)?(?:(?:can|could|would) you\\s+)?(?:please\\s+)?`, "iu"), "") || instructions, short = (called[0]?.toUpperCase() + called.slice(1)).replace(/[.\s]+$/, "");
+    const fallback = { document: "Document", research: `Papers about ${instructions.slice(0, 70)}`, paper: "Paper", resume: "Resume review", custom: short.length > 70 ? `${short.slice(0, 70).replace(/\s+\S*$/, "")}...` : short }[b.kind as "paper"];
     const agent = b.kind === "custom" ? state.agents.find((a) => a.id === b.agentId) : undefined;
     const job = createJob({ kind: b.kind, title: b.kind === "custom" || b.kind === "research" ? fallback : file?.name.slice(0, 80) || fallback, instructions }, agent?.id);
     if (content.length) writeFile(job.id, `input.${ext}`, content);
@@ -117,13 +122,13 @@ const actions: Record<string, (body: any) => unknown> = {
     if (!step) throw new UserError("Unknown step.");
     need(!isRunning(job.id), "Wait until this job finishes.");
     const log = (result: "approved" | "sentBack") => { if (step.agentId) logWork({ agentId: step.agentId, title: job.title, task: `${job.kind}: ${step.title}`, result }); };
-    if (b.action === "approve") { need(step.status === "done", "Nothing to approve yet."); step.status = "approved"; log("approved"); return; }
+    if (b.action === "approve") { need(step.status === "done", "Nothing to approve yet."); step.status = "approved"; log("approved"); decided(job, `I approved "${job.title}". Well done, ${step.agentName}.`); return; }
     if (b.action === "feedback") {
       need(!step.automatic, "This step is a direct copy, so it can't take feedback.");
       const comment = text(b.comment, 2000);
       need(comment, "Write your feedback first.");
       step.feedback.push(comment);
-      log("sentBack");
+      log("sentBack"); decided(job, `${step.agentName}, please change "${job.title}": ${comment}`);
     }
     if (b.action === "light") job.light = true;
     void start(job, b.step);
@@ -135,8 +140,16 @@ const actions: Record<string, (body: any) => unknown> = {
     need(job.kind === "news" || job.steps.at(-1)?.status === "approved", "Approve the report first, then I can send it.");
     await email(job);
   },
-  "/api/talk"(b) {
+  /** Finished work goes to your laptop, and to your email. */
+  async "/api/deliver"(b) { const job = findJob(b.job); const d = await deliver("all", "", job.id); return { text: d.text }; },
+  "/api/inbox"() { for (const x of state.inbox) x.seen = true; },
+  async "/api/talk"(b) {
     const words = text(b.text, 1000);
+    if (wantsFile(words)) {
+      const agent = state.agents.find((a) => a.id === b.agentId), room = meeting.active && !b.agentId ? "meeting" : "talk";
+      record({ who: "Manager", agentId: b.agentId || undefined, room, text: words });
+      const d = await deliver(agent ?? (b.agentId ? "all" : "office"), words); say(b.agentId || d.from, d.text, room); return {};
+    }
     need(words, "Say or type something first.");
     if (b.agentId === assistant.id) return askAssistant(words).then(() => ({}));
     const agent = state.agents.find((a) => a.id === b.agentId);
@@ -155,6 +168,33 @@ const actions: Record<string, (body: any) => unknown> = {
     const agent = state.agents.find((a) => a.id === b.agentId);
     if (agent) presentSlide(agent, text(b.title, 120), text(b.text, 700), Number(b.n) | 0, Number(b.total) | 0);
     else showSlide(text(b.title, 120), text(b.text, 700));
+  },
+  /** You write in a group chat. */
+  "/api/chat"(b) {
+    const words = text(b.text, 1000); need(words, "Write something first."); need(chatRooms[b.room], "Unknown chat.");
+    return write(b.room, words);
+  },
+  /** You ask the common group if anything is on their mind. */
+  "/api/concerns"() { return shareConcerns(3); },
+  /** You answer a request in a chat: yes, or later. */
+  "/api/chat/answer"(b) {
+    const p = state.chat.find((x) => x.id === b.id); if (!p) throw new UserError("That message is gone.");
+    p.answered = b.yes ? "yes" : "later"; if (!b.yes) return;
+    if (p.kind === "offer" && p.offer) return actions["/api/jobs"]!({ ...p.offer });
+    if (["talk", "help", "concern"].includes(p.kind)) { post({ room: p.room, from: p.from, kind: "text", text: "Thank you. I am on my way to the meeting room." }); return { meet: p.from }; }
+  },
+  /** You both sit in the meeting room, and they begin. */
+  "/api/meet"(b) {
+    const p = state.chat.find((x) => x.id === b.id), agent = state.agents.find((a) => a.id === p?.from), job = state.jobs.find((j) => j.id === p?.job), step = job?.steps[p?.step ?? -1];
+    if (!agent) throw new UserError("That agent is not here anymore.");
+    say(agent.id, `Thank you for your time. ${step?.status === "failed" ? `I could not finish ${job!.title}. ${step.error} What would you like me to do?` : job ? `It is about ${job.title}. Is it good for you now, or should I change something?` : "What would you like to talk about?"}`, "talk");
+  },
+  /** You walk into a room, and its leader tells you how the work is going. The same news is not told again and again. */
+  "/api/enter"(b) {
+    const leader = leaderOf(state.agents, b.room as Team), before = greeted.get(b.room); if (!leader || meeting.active) return;
+    const news = roomUpdate(b.room as Team); if (before && Date.now() - before.at < (before.news === news ? 15 : 1) * 60_000) return;
+    greeted.set(b.room, { at: Date.now(), news }); const hour = new Date().getHours();
+    say(leader.id, `${hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"}, and welcome. ${news}`);
   },
   "/api/call"(b) {
     const agents = state.agents.filter((a) => Array.isArray(b.ids) && b.ids.includes(a.id));
@@ -252,7 +292,7 @@ http.createServer(async (req, res) => {
     }
     if (url.pathname === "/api/state") {
       lastSeen = Date.now();
-      return send(200, { agents: state.agents.map((a) => ({ ...a, busy: isBusy(a.id) })), jobs: state.jobs.map((j) => ({ ...j, running: isRunning(j.id) })), news: state.news, daily: state.daily, rest: state.rest, onBreak: onBreak(), rooms, assistant: { ...assistant, screen: { problems: problems().filter((p) => p.level === "problem").length } }, problems: problems(), shelf: shelves(), visits: Object.fromEntries(Object.entries(visits).filter(([, v]) => Date.now() - v.at < 45_000)), maxAgents: MAX_AGENTS, ai: { provider, model }, emailReady, speech, meeting: meeting.active });
+      return send(200, { agents: state.agents.map((a) => ({ ...a, ...placeOf(state.agents, a), busy: isBusy(a.id) })), chat: recent(), inbox: state.inbox.filter((x) => state.jobs.some((j) => j.id === x.job)), chatRooms, colors, levels, jobs: state.jobs.map((j) => ({ ...j, running: isRunning(j.id) })), news: state.news, daily: state.daily, rest: state.rest, onBreak: onBreak(), rooms, assistant: { ...assistant, screen: { problems: problems().filter((p) => p.level === "problem").length } }, problems: problems(), shelf: shelves(), visits: Object.fromEntries(Object.entries(visits).filter(([, v]) => Date.now() - v.at < 45_000)), maxAgents: MAX_AGENTS, ai: { provider, model }, emailReady, speech, meeting: meeting.active });
     }
     if (url.pathname === "/api/team") return send(200, { ...teamReport(), today: dailyReport() });
     if (url.pathname === "/api/library") return send(200, library((url.searchParams.get("q") ?? "").slice(0, 100)));
@@ -299,7 +339,9 @@ function checkWeekly() {
 process.on("uncaughtException", (e: NodeJS.ErrnoException) => { console.error(e); if (e.code === "EADDRINUSE") process.exit(1); crash(e, "server"); });
 process.on("unhandledRejection", (e) => { console.error(e); crash(e, "server"); });
 startWatching();
-setInterval(checkBreak, 5000);
+fillChats(); setInterval(checkBreak, 5000);
+// While you are in the office and nobody works, someone may share a concern in the common group.
+setInterval(() => { if (Date.now() - lastSeen < 60_000 && !meeting.active && !state.agents.some((a) => isBusy(a.id))) void shareConcerns().catch(() => {}); }, 25 * 60_000);
 setInterval(() => { if (checkDay(Date.now() - lastSeen < 6000)) save(); }, 5000);
 warmUp();
 const look = () => void tend().catch((e) => crash(e, "server"));
