@@ -150,3 +150,7 @@ Each problem is also a closed issue on GitHub.
 **35. I stood inside the cafe table to pat someone on the head**
 - Cause: every spot around the person was a little too close to something, so all spots counted as equally bad, and the nearest one won. That was inside the table.
 - Fix: the office now measures how deep each spot is inside a table, a wall or another person, and takes the one that is really free.
+
+**36. The same unfinished job was listed twice**
+- Cause: when the app closes during a job, every step that was left counts as stopped. The problem list showed one line for each of these steps.
+- Fix: the list shows each job once, at the first step that stopped. "Try again" continues from there and does the later steps too.
