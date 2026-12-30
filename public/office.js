@@ -90,11 +90,14 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     me.walk([...route([you.x, you.z], Array.isArray(way[0]) ? way[0] : [way[0].x, way[0].z]), ...way], () => {
       if (takenBy(x.key)) { [you.x, you.z] = x.c.side; return onNote("Someone just sat down there."); }
       seat = x; if (then) return then();
-      // Turn the camera to where it can see you best: from the front, or from the side at a desk.
-      const front = x.c.ry, ways = behind ? (x.c.chair ? [2, -2, 2.6, -2.6] : [0.45, -0.45, 1, -1, 1.7, -1.7]) : [Math.PI];
-      const best = ways.map((w) => ({ w: front + w, far: roomBehind(front + w, -0.12, x.c) })).reduce((a, b) => (b.far > a.far + 0.3 ? b : a)).w;
-      if (selected === null) { yaw = view.yaw + Math.atan2(Math.sin(best - view.yaw), Math.cos(best - view.yaw)); pitch = -0.12; }
+      face(x);
     });
+  }
+  /** Turn the camera to where it can see you best: from the front, or from the side at a desk. Through your own eyes, look ahead. */
+  function face(x) {
+    const front = x.c.ry, ways = behind ? (x.c.chair ? [2, -2, 2.6, -2.6] : [0.45, -0.45, 1, -1, 1.7, -1.7]) : [Math.PI];
+    const best = ways.map((w) => ({ w: front + w, far: roomBehind(front + w, -0.12, x.c) })).reduce((a, b) => (b.far > a.far + 0.3 ? b : a)).w;
+    if (selected === null) { yaw = view.yaw + Math.atan2(Math.sin(best - view.yaw), Math.cos(best - view.yaw)); pitch = -0.12; }
   }
   function stand() { watching = false; if (me.walking) { me.path = []; me.reach = null; if (!free(you.x, you.z) && !slide(you)) { const c = chairs.map((x) => x.c).sort((a, b) => Math.hypot(a.x - you.x, a.z - you.z) - Math.hypot(b.x - you.x, b.z - you.z))[0]; [you.x, you.z] = c.side; } } me.carry = null; if (!seat) return; [you.x, you.z] = seat.c.side; seat = null; }
   /** How far the camera can move back in this direction before it meets a wall. */
@@ -441,7 +444,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   const seatFor = (s) => {
     if (intro) return ["line", s.order];
     if (s.agent.id === "pa") return ["pa", 0];
-    if (data.meeting && (!s.agent.room || presenter === s.agent.id)) return presenter === s.agent.id ? ["stage", 0] : pickSeat(s, "meeting", s.order);
+    if (data.meeting && (data.meetingIds?.includes(s.agent.id) || presenter === s.agent.id)) return presenter === s.agent.id ? ["stage", 0] : pickSeat(s, "meeting", Math.max(0, data.meetingIds.indexOf(s.agent.id)));
     if (guest === s.agent.id) return pickSeat(s, "meeting", 0);
     if (called.has(s.agent.id)) return pickSeat(s, "mine", 0);
     const trip = data.visits?.[s.agent.id]; // their task needs one of your books, so they fetch it first
@@ -490,7 +493,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
       if (agent.id === "pa") { s.body.setTag(agent.name, "", { color: "#13707c", level: "Your assistant" }); const key = JSON.stringify(agent.screen); if (s.screenKey !== key) { s.screenKey = key; paintHelp(agent.screen ?? {}); } return; }
       const info = screenFor(agent.id);
       s.worried = info.worried; s.busy = info.live; if (info.live) s.lastWork = clock;
-      s.body.setTag(agent.name, info.live && data.visits?.[agent.id] ? "Using your library" : info.live ? "Working" : s.place[0] === "stage" ? "Presenting" : data.meeting ? "In the meeting" : s.place[0] === "mine" ? "In your office" : s.place[0] === "read" || s.place[0] === "study" ? "Reading" : s.place[0] === "rest" || s.place[0] === "brew" ? "Coffee break" : agent.title ?? agent.role[0].toUpperCase() + agent.role.slice(1), agent);
+      s.body.setTag(agent.name, info.live && data.visits?.[agent.id] ? "Using your library" : info.live ? "Working" : s.place[0] === "stage" ? "Presenting" : data.meeting && data.meetingIds.includes(agent.id) ? "In the meeting" : s.place[0] === "mine" ? "In your office" : s.place[0] === "read" || s.place[0] === "study" ? "Reading" : s.place[0] === "rest" || s.place[0] === "brew" ? "Coffee break" : agent.title ?? agent.role[0].toUpperCase() + agent.role.slice(1), agent);
       const key = JSON.stringify([agent.name, info]);
       if (s.screenKey !== key) {
         s.screenKey = key;
@@ -662,7 +665,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     /** Wait until this agent stands next to the screen. */
     async onStage(id) { for (let i = 0; i < 100 && presenter === id; i++) { const s = people.get(id); if (s?.place[0] === "stage" && !s.body.walking) return true; await new Promise((ok) => setTimeout(ok, 200)); } return presenter === id; },
     /** Switch between seeing yourself and looking through your own eyes. */
-    toggleView() { behind = !behind; if (onStage) { yaw = view.yaw = office.stage.ry + Math.PI; pitch = view.pitch = -0.08; } return behind; },
+    toggleView() { behind = !behind; if (seat && !onStage) face(seat); if (onStage) { yaw = view.yaw = office.stage.ry + Math.PI; pitch = view.pitch = -0.08; } return behind; },
     /** Your character talks while the microphone is on, or for a moment after you type. */
     youTalk(on, seconds = 0) { listening = on; if (seconds) talkUntil = clock + seconds; },
     /** Present a slide on the meeting room screen. Null ends the presentation. */

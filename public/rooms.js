@@ -313,12 +313,15 @@ export function buildOffice(scene) {
   { const m = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 1.5), new THREE.MeshBasicMaterial({ transparent: true, map: boardMap })); m.position.set(7, 1.65, -4.12); m.rotation.y = Math.PI; scene.add(m); screens.push(m); }
   /** The whiteboard always shows the team's real work. */
   const writeBoard = (lines) => { const g = board.getContext("2d"), hand = "'Comic Neue', 'Segoe Print', 'Noto Sans', sans-serif"; g.clearRect(0, 0, 1050, 450); g.fillStyle = "#30363a"; g.font = `64px ${hand}`; g.fillText("Our work", 70, 90); g.fillRect(70, 108, 270, 4); g.font = `40px ${hand}`; lines.forEach((t, i) => g.fillText(`•  ${t}`, 80, 178 + i * 62, 900)); boardMap.needsUpdate = true; };
-  rug(5.4, 6.4, 6.8, -9.3); shade(2.6, 5.2, 6.8, -9.4);
-  box(mats.wood, 1.5, 0.045, 4.2, 6.8, 0.74, -9.4); box(mats.white, 0.5, 0.66, 2.6, 6.8, 0.36, -9.4); at(6.8, 0, -9.4, 0, () => block(1.5, 4.2));
-  for (const s of [-1, 1]) { for (const e of [-1, 1]) box(mats.white, 0.07, 0.72, 0.07, 6.8 + e * 0.68, 0.36, -9.4 + s * 1.95); box(mats.white, 1.4, 0.06, 0.07, 6.8, 0.04, -9.4 + s * 1.95); }
+  rug(7.6, 7.2, 6.8, -9.1); shade(2.6, 6.4, 6.8, -9.1);
+  box(mats.wood, 1.5, 0.045, 5.5, 6.8, 0.74, -9.1); box(mats.white, 0.5, 0.66, 3.9, 6.8, 0.36, -9.1); at(6.8, 0, -9.1, 0, () => block(1.5, 5.5));
+  for (const s of [-1, 1]) { for (const e of [-1, 1]) box(mats.white, 0.07, 0.72, 0.07, 6.8 + e * 0.68, 0.36, -9.1 + s * 2.6); box(mats.white, 1.4, 0.06, 0.07, 6.8, 0.04, -9.1 + s * 2.6); }
   smallPlant(6.8, 0.765, -9.9, 1.5); box(mats.black, 0.1, 0.12, 0.1, 6.85, 0.82, -9.3); box(mats.black, 0.2, 0.006, 0.3, 6.8, 0.766, -8.7);
   const meeting = [];
-  for (const z of [-10.7, -9.4, -8.1]) for (const s of [-1, 1]) meeting.push(chairAt(6.8 + s * 0.92, z, s < 0 ? Math.PI / 2 : -Math.PI / 2));
+  for (const z of [-11.05, -9.75, -8.45, -7.15]) for (const s of [-1, 1]) meeting.push(chairAt(6.8 + s * 0.92, z, s < 0 ? Math.PI / 2 : -Math.PI / 2));
+  meeting.push(chairAt(6.8, -6.18, Math.PI)); // the head of the table
+  // For a big meeting: a second row on both sides.
+  for (const z of [-11.1, -9.95, -8.8, -7.65]) for (const [x, ry] of [[3.55, Math.PI / 2], [10.05, -Math.PI / 2]]) { shellChair(x, z, ry); meeting.push({ x, z, ry, front: true }); }
   bigPlant(2.95, -12.9, 1.1); lamp(6.8, -10.4, 3.4); lamp(6.8, -8.2, 3.4); for (const z of [-6, -12]) beam(2.2, z, 11, z);
 
   // ---- Your own office (x -10.6 to -2.2, z -3 to 6.4) ----
@@ -490,6 +493,6 @@ export function buildOffice(scene) {
       read, brew: [{ x: 11.3, z: -2.95, ry: Math.PI }], view: [{ x: 0.75, z: 0.75, ry: Math.PI / 2 }, { x: 0.75, z: -1.65, ry: Math.PI / 2 }],
     },
     /** Where you stand and look when you use a room button. */
-    spots: { entrance: [0, 12.6, 0], office: [-5.9, -5.7, 0.75], meeting: [6.8, -6.1, 0], rest: [3.6, 3.9, -0.95], mine: [-5, -1.1, 2.95], library: [-6, -17, 1.0], research: [5.4, -17.2, -0.95], document: [-5.4, -27.2, 0.95], news: [5.4, -27.2, -0.95] },
+    spots: { entrance: [0, 12.6, 0], office: [-5.9, -5.7, 0.75], meeting: [4.5, -5.5, -0.35], rest: [3.6, 3.9, -0.95], mine: [-5, -1.1, 2.95], library: [-6, -17, 1.0], research: [5.4, -17.2, -0.95], document: [-5.4, -27.2, 0.95], news: [5.4, -27.2, -0.95] },
   };
 }

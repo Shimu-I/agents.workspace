@@ -21,7 +21,9 @@ export const manners = [
   "Be honest: if you cannot do something or are not sure, say so kindly and suggest something lighter you can do.",
 ].join(" ");
 
-export const meeting = { active: false, lines: [] as string[] };
+export const meeting = { active: false, lines: [] as string[], ids: [] as string[] };
+/** The people you called to this meeting. */
+export const guests = () => state.agents.filter((a) => meeting.ids.includes(a.id));
 /** The answer being prepared now. When you speak again, it is cancelled: only you may interrupt. */
 let turn: AbortController | undefined;
 
@@ -101,10 +103,10 @@ export async function talk(text: string, agent?: Agent): Promise<{ proposal?: Pr
   record({ who: "Manager", agentId: agent?.id, room: agent ? "talk" : "meeting", text });
   if (!agent) {
     meeting.lines.push(`Manager: ${text}`);
-    const named = core().filter((a) => new RegExp(`\\b${a.name.replace(/[^\p{L}\p{N} ]/gu, ".")}\\b`, "iu").test(text));
-    const invited = named.length ? named : /\b(everyone|everybody|all of you|each of you|each one|one by one)\b/i.test(text) ? core() : [];
+    const named = guests().filter((a) => new RegExp(`\\b${a.name.replace(/[^\p{L}\p{N} ]/gu, ".")}\\b`, "iu").test(text));
+    const invited = named.length ? named : /\b(everyone|everybody|all of you|each of you|each one|one by one)\b/i.test(text) ? guests() : [];
     await Promise.all(invited.map((a) => giveTurn(a)));
-    return invited.length || mine.signal.aborted ? {} : { hands: core().map((a) => a.id) };
+    return invited.length || mine.signal.aborted ? {} : { hands: guests().map((a) => a.id) };
   }
   const limit = limits.find(([pattern]) => pattern.test(text))?.[1];
   const work = limit ? undefined : workRequest(text);
