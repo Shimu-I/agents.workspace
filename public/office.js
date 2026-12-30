@@ -331,6 +331,16 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     stand(); go();
   }
 
+  /** How deep a person at this spot would stand in a table, a wall or someone else, in metres. The person's own chair does not count. */
+  const depth = (x, z, c, id) => {
+    let most = 0;
+    for (const b of office.colliders) {
+      if (c.x > b.x1 && c.x < b.x2 && c.z > b.z1 && c.z < b.z2) continue;
+      most = Math.max(most, 0.24 - Math.hypot(x - Math.max(b.x1, Math.min(x, b.x2)), z - Math.max(b.z1, Math.min(z, b.z2))));
+    }
+    for (const [other, s] of people) if (other !== id) most = Math.max(most, 0.42 - Math.hypot(x - s.body.root.position.x, z - s.body.root.position.z));
+    return most;
+  };
   /** Shake hands with someone, or pat them on the head. Returns false when they are walking. */
   function greet(id, kind) {
     const s = people.get(id);
@@ -339,13 +349,13 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     const c = seatOf(s.place), up = kind === "shake" && c.side;
     goal = null; watching = false;
     if (seat || Math.hypot(you.x - c.x, you.z - c.z) > 2.2 || !clear(you.x, you.z, c.x, c.z)) api.visit(id);
-    const [ax, az] = up ? c.side : [c.x, c.z], r = kind === "shake" ? 0.74 : 0.52;
-    const spots = Array.from({ length: 24 }, (_, i) => (i / 24) * Math.PI * 2).map((a) => {
+    const [ax, az] = up ? c.side : [c.x, c.z];
+    const spots = (kind === "shake" ? [0.74, 0.66, 0.6] : [0.52, 0.6]).flatMap((r) => Array.from({ length: 36 }, (_, i) => [r, (i / 36) * Math.PI * 2])).map(([r, a]) => {
       const x = ax + Math.sin(a) * r, z = az + Math.cos(a) * r, turned = Math.abs(Math.atan2(Math.sin(a - c.ry), Math.cos(a - c.ry)));
-      const bad = kind === "shake" ? Math.hypot(x - c.x, z - c.z) < 0.75 : c.side && (turned < 0.7 || turned > 2.2);
-      return { x, z, score: Math.hypot(x - you.x, z - you.z) + (bad ? 20 : 0) + (free(x, z) ? 0 : 5) };
+      const bad = kind === "shake" ? Math.hypot(x - c.x, z - c.z) < (up ? 0.75 : 0) : c.side && (turned < 0.7 || turned > 2.2);
+      return { x, z, r, score: Math.hypot(x - you.x, z - you.z) + (bad ? 5 : 0) + depth(x, z, c, id) * 60 };
     }).sort((p, q) => p.score - q.score);
-    const to = spots[0], mx = (ax + to.x) / 2, mz = (az + to.z) / 2, nx = (to.z - az) / r, nz = -(to.x - ax) / r;
+    const to = spots[0], r = to.r, mx = (ax + to.x) / 2, mz = (az + to.z) / 2, nx = (to.z - az) / r, nz = -(to.x - ax) / r;
     const way = [1, -1].find((w) => clear(mx, mz, mx + nx * w * 2, mz + nz * w * 2)) ?? 1;
     act = { id, kind, t: 0, from: [you.x, you.z], to, up, mid: [mx, mz], face: Math.atan2(ax - to.x, az - to.z), camera: [mx + nx * way * 1.75, 1.6, mz + nz * way * 1.75], look: [mx, 1.2, mz] };
     if (up) s.body.walk(standUp(c, true));
@@ -714,6 +724,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     },
     /** For tests: the closest two people who are on their feet, and anyone inside a wall or table. */
     crowd() { const up = [{ n: "You", p: me.root.position, on: !seat && !me.walking }, ...[...people.values()].filter((s) => upright(s) && (!s.body.path[0] || plain(s.body.path[0]))).map((s) => ({ n: s.agent.name, p: s.body.root.position, on: s.body.walking }))]; let min = [9]; up.forEach((a, i) => up.slice(i + 1).forEach((b) => { const d = Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z); if (d < min[0]) min = [+d.toFixed(2), a.n, b.n]; })); return { min, inside: up.filter((a) => a.on && office.colliders.some((c) => a.p.x > c.x1 && a.p.x < c.x2 && a.p.z > c.z1 && a.p.z < c.z2)).map((a) => a.n), held: [...people.values()].filter((s) => s.body.hold).map((s) => s.agent.name) }; },
+    depthAt: (x, z, id) => +depth(x, z, seatOf(people.get(id).place), id).toFixed(3),
     stats: () => ({ fps, quality, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, places: Object.fromEntries([...people.values()].map((s) => [s.agent.name, [s.place.join(" "), s.body.walking, ...s.body.root.position.toArray().map((n) => +n.toFixed(1)), s.body.path.length]])), me: [seat?.key ?? "", me.pose, onStage, watching, act?.kind ?? ""], at: you.toArray().map((n) => +n.toFixed(2)) }),
   };
   return api;

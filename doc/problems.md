@@ -146,3 +146,7 @@ Each problem is also a closed issue on GitHub.
 **34. Most people could not present**
 - Cause: the window for choosing a presenter still listed only the first three agents. When I asked someone from another team, nobody was selected.
 - Fix: the window lists everyone who has finished work to show.
+
+**35. I stood inside the cafe table to pat someone on the head**
+- Cause: every spot around the person was a little too close to something, so all spots counted as equally bad, and the nearest one won. That was inside the table.
+- Fix: the office now measures how deep each spot is inside a table, a wall or another person, and takes the one that is really free.
