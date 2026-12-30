@@ -1,3 +1,4 @@
+import { didWork } from "./activity.ts";
 import { nameFor, state, type Step, type Work } from "./store.ts";
 
 const STUCK_AFTER = 180; // seconds without any sign of progress
@@ -6,7 +7,7 @@ const average = (list: number[]) => (list.length ? Math.round(list.reduce((a, b)
 const minutes = (s: number) => (s < 90 ? `${s} seconds` : `${Math.round(s / 60)} minutes`);
 
 export function logWork(entry: Omit<Work, "at">) {
-  state.work.push({ at: new Date().toISOString(), ...entry });
+  state.work.push({ at: new Date().toISOString(), ...entry }); didWork(entry);
   if (state.work.length > 2000) state.work.splice(0, state.work.length - 2000);
 }
 

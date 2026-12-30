@@ -2,6 +2,7 @@ import { canListen, hasVoices, hold, hush, listen, setMuted, speak, speaking, pa
 import { helpView, roomKeys } from "./keys.js";
 import { dress, icon } from "./icons.js";
 import { createBooks, shelvesView } from "./books.js";
+import { activityView } from "./activity.js";
 import { chatView, inboxView, openPosts, personView } from "./chat.js";
 import { ago, boardView, chain, dayCards, esc, kinds, libraryView, picture, problemsView } from "./views.js";
 
@@ -101,13 +102,14 @@ function roomBoards() {
 
 // ---- Your laptop ----
 let shelfOpen = "", page = "board", libFiles = [], libTopic = "", libQuery = "";
-const titles = { board: "Work board", inbox: "From my team", library: "Library", team: "Team", plan: "Schedule", problems: "Problems", work: "" };
+const titles = { board: "Work board", inbox: "From my team", activity: "Activity", library: "Library", team: "Team", plan: "Schedule", problems: "Problems", work: "" };
 /** Open the laptop on one of its pages. The review panel is shared with the agents' monitors. */
 async function openLaptop(to = "board") {
   $("#chat").hidden = true; closePerson();
   pcOf = null; $("#computer").hidden = true; $("#laptop").hidden = false; page = to;
   if (to === "work") $("#page-work").append($("#job")); else jobId = undefined;
   if (to === "library") await loadLibrary();
+  if (to === "activity") await loadActivity();
   if (to === "inbox") void post("/api/inbox", {});
   await draw(); if (to === "team") await drawDash();
 }
@@ -119,8 +121,9 @@ function drawLaptop() {
   put($("#lap-face"), face("me", 0, "small"));
   const bad = state.problems.filter((p) => p.level === "problem").length, review = state.jobs.filter((j) => !j.running && j.steps.at(-1).status === "done").length;
   for (const b of document.querySelectorAll("#laptop [data-page]")) { b.setAttribute("aria-current", b.dataset.page === (page === "work" ? "board" : page)); b.dataset.count = { problems: bad, board: review, inbox: state.inbox.filter((x) => !x.seen).length }[b.dataset.page] || ""; }
-  $("#page").hidden = !["board", "inbox", "team", "problems"].includes(page); $("#page-library").hidden = page !== "library"; $("#page-plan").hidden = page !== "plan"; $("#page-work").hidden = page !== "work";
+  $("#page").hidden = !["board", "inbox", "team", "problems", "activity"].includes(page); $("#page-library").hidden = page !== "library"; $("#page-plan").hidden = page !== "plan"; $("#page-work").hidden = page !== "work";
   if (page === "board") put($("#page"), boardView(state, { face, done, doneJob }));
+  else if (page === "activity") put($("#page"), activityView(state, acts, actWho, face, nameOf));
   else if (page === "inbox") put($("#page"), inboxView(state, face, nameOf));
   else if (page === "problems") put($("#page"), problemsView(state.problems, state, face));
   else if (page === "library") { put($("#shelves"), shelvesView(state.shelf, shelfOpen, libQuery)); put($("#lib"), libraryView(libFiles, libTopic, libQuery)); }
@@ -279,7 +282,7 @@ async function endSlides(ask = true) {
   slides = []; presenter = null; drawSlides(); office?.present(null);
   if (!ask || !state.meeting) return;
   if (!by) return sendWords("That was my presentation. Do you have a question or a comment?");
-  for (const a of core()) if (a.id !== by) hands.add(a.id);
+  for (const id of state.meetingIds) if (id !== by) hands.add(id);
   drawHands();
 }
 function openPresent(who = "me") {
@@ -401,7 +404,7 @@ async function allow(ids) {
 async function praise(id) { office?.greet(id, "pat"); office?.cheer(id); $("#subtitle").innerHTML = "<b>You:</b> Well done! I appreciate your work."; await post("/api/appreciate", { agentId: id }); }
 function startTalk(id) {
   if (introAt >= 0) return;
-  if (state.meeting && !core().some((a) => a.id === id)) return toast("End the meeting first, then you can talk to them.");
+  if (state.meeting && !state.meetingIds.includes(id)) return toast("End the meeting first, then you can talk to them.");
   if (state.meeting) return hands.has(id) ? void attempt(allow)([id]) : toast(`Ask something first, then ${nameOf(id)} can raise a hand.`); talkTo = id; office?.select(id); office?.look(id); drawTalk(); if (!canListen) $("#talk").text.focus(); }
 $("#talk").text.addEventListener("input", (e) => hold(Boolean(e.target.value))); // typing is also your turn
 function endTalk() { if ($("#talk").contains(document.activeElement)) document.activeElement.blur(); if (talkTo) { office?.endMeet(talkTo); if (!state.meeting) { hush(); $("#subtitle").textContent = ""; } } talkTo = null; $("#talk").text.value = ""; hold(false); office?.select(null); setProposal(null); drawTalk(); }
@@ -464,6 +467,7 @@ async function sendWords(words) {
   if (startWork.test(words.trim()) && words.trim().split(/\s+/).length < 9) return everyoneToWork(words);
   if (introAt >= 0) { $("#talk").text.value = ""; toast("Say \"get started to work\" and everyone goes to their desks."); return introduce(introAt); }
   const yes = /^(yes|yeah|yep|ok|okay|sure|go ahead|please do|start)\b/i.test(words.trim()), about = talkTo ? noticeFor(talkTo) : undefined;
+  const called = meetingWith(words); if (called) { $("#subtitle").innerHTML = `<b>You:</b> ${esc(words)}`; return startMeeting(called); }
   const settled = async (action) => { $("#subtitle").innerHTML = `<b>You:</b> ${esc(words)}`; await post("/api/said", { text: words, agentId: talkTo }); await action(); };
   if (proposal && yes) return settled(acceptProposal);
   // One to one, you can answer their question or approve their work by just saying so.
@@ -482,6 +486,33 @@ async function sendWords(words) {
     if (mine === turnId && (p || redo)) setProposal(redo ? { agentId: talkTo, instructions: words, redo } : p); }
   finally { clearInterval(quick); if (mine === turnId) office?.thinking(null); }
 }
+// ---- Call a meeting: everyone, whole departments, or only some people ----
+let invited = new Set();
+function openMeeting() { closeCovers(); closePerson(); invited = new Set(talkTo && talkTo !== "pa" ? state.agents.filter((a) => a.id === talkTo).map((a) => a.id) : []); drawInvite(); $("#meet-dialog").showModal(); }
+function drawInvite() {
+  const teams = Object.keys(state.colors).map((t) => [t, state.agents.filter((a) => a.team === t).sort((a, b) => state.levels.indexOf(a.level) - state.levels.indexOf(b.level))]).filter(([, l]) => l.length), all = state.agents.every((a) => invited.has(a.id));
+  put($("#meet-who"), `<button type="button" class="whole" data-invite="all" aria-pressed="${all}">${icon("people")}<b>Everyone</b></button><div class="teams">${teams.map(([t, list]) => `<section style="--team:${state.colors[t]}"><button type="button" class="whole" data-invite="team ${t}" aria-pressed="${list.every((a) => invited.has(a.id))}"><b>${esc(state.chatRooms[t])}</b></button><div>${list.map((a) => `<button type="button" data-invite="${esc(a.id)}" aria-pressed="${invited.has(a.id)}" class="${a.leader ? "leader" : ""}">${face(a.id, 0, "small")}<b>${esc(a.name)}</b><small>${a.level}</small></button>`).join("")}</div></section>`).join("")}</div>`);
+  const go = $("#meet-go"); go.disabled = !invited.size; go.textContent = invited.size ? `Call ${invited.size === state.agents.length ? "everyone" : invited.size === 1 ? nameOf([...invited][0]) : `${invited.size} people`}` : "Choose who comes";
+}
+function invite(what) {
+  const ids = what === "all" ? state.agents.map((a) => a.id) : what.startsWith("team ") ? state.agents.filter((a) => a.team === what.slice(5)).map((a) => a.id) : [what], on = !ids.every((id) => invited.has(id));
+  for (const id of ids) on ? invited.add(id) : invited.delete(id); drawInvite();
+}
+async function startMeeting(ids) {
+  endTalk(); await endSlides(false); for (const a of state.agents) office?.call(a.id, false);
+  await post("/api/meeting", { action: "start", ids }); office?.goTo("meeting");
+}
+/** "Call a meeting with Documents and Leo" */
+function meetingWith(words) {
+  if (!/\b(call|start|have|hold|begin)\b.*\bmeeting\b/i.test(words) || state.meeting) return null;
+  if (/\b(everyone|everybody|all)\b/i.test(words)) return state.agents.map((a) => a.id);
+  const has = (n) => new RegExp(`\\b${n.replace(/[^\p{L}\p{N} ]/gu, ".")}`, "iu").test(words), hits = state.agents.filter((a) => has(a.name) || has(state.chatRooms[a.team].replace(/s$/, ""))).map((a) => a.id);
+  return hits.length ? hits : null;
+}
+
+// ---- Activity: what you, each person and each team did ----
+let acts = [], actWho = "every";
+async function loadActivity() { acts = (await (await fetch("/api/activity")).json()).list; }
 async function openHistory() {
   const lines = await (await fetch("/api/history")).json();
   let day = "";
@@ -603,6 +634,9 @@ document.addEventListener("click", attempt(async (e) => {
   else if (d.act === "light") await post("/api/steps", { job: jobId, step: stepIndex, action: "light" });
   else if (d.post) await onPost(Number(d.post), d.do);
   else if (d.chat) openChat(d.chat);
+  else if (d.invite) invite(d.invite);
+  else if (b.id === "meet-go") { $("#meet-dialog").close(); await startMeeting([...invited]); }
+  else if (d.actWho) { actWho = d.actWho; drawLaptop(); }
   else if (d.deliver) { b.disabled = true; try { toast((await post("/api/deliver", { job: d.deliver })).text); } finally { b.disabled = false; } }
   else if (b.id === "chat-open") { if ($("#chat").hidden) openChat(state.agents.some((a) => a.team === hereRoom) ? hereRoom : undefined); else $("#chat").hidden = true; }
   else if (b.id === "chat-close") $("#chat").hidden = true;
@@ -645,9 +679,10 @@ document.addEventListener("click", attempt(async (e) => {
   else if (b.id === "mute") { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); dress(b, on ? "silent" : "sound", on ? "Turn voices on" : "Mute voices"); setMuted(on); }
   else if (b.id === "meeting-toggle") {
     if (introAt >= 0) await everyoneToWork();
-    const starting = !state.meeting; endTalk(); await endSlides(false); for (const a of state.agents) office?.call(a.id, false);
-    const { id } = await post("/api/meeting", { action: starting ? "start" : "end" });
-    if (starting) office?.goTo("meeting"); else if (id) toast("Meeting notes are being written. Find them on your laptop.");
+    if (!state.meeting) return openMeeting();
+    endTalk(); await endSlides(false);
+    const { id } = await post("/api/meeting", { action: "end" });
+    if (id) toast("Meeting notes are being written. Find them on your laptop.");
   }
   else if (b.id === "talk-end") endTalk();
   else if (b.id === "proposal-yes") await acceptProposal();
@@ -721,7 +756,7 @@ onSubmit($("#present-form"), async () => {
   const text = own || await (await fetch(`/api/file?job=${job}&name=${name}`)).text();
   const made = toSlides(text, f.elements.title.value.trim());
   if (made.length < 2) throw new Error("There is nothing to show yet. Write at least one line.");
-  if (!state.meeting) { endTalk(); await post("/api/meeting", { action: "start" }); }
+  if (!state.meeting) { endTalk(); await post("/api/meeting", { action: "start", ids: [...new Set([...core().map((a) => a.id), ...(who === "me" ? [] : [who])])] }); }
   for (const a of state.agents) office?.call(a.id, false);
   office?.present(null); slideAt = 0; slides = made; presenter = who === "me" ? null : who;
   if (presenter) void attempt(agentPresents)(presenter); else await goSlide(0);
@@ -787,4 +822,5 @@ setInterval(() => { for (const c of document.querySelectorAll(".clock")) c.textC
 // The laptop and the monitors open between the menu above and the buttons on both sides.
 new ResizeObserver(() => document.documentElement.style.setProperty("--top", `${$("header").offsetHeight}px`)).observe($("header"));
 new ResizeObserver(() => document.documentElement.style.setProperty("--right", `${$("#room").offsetWidth ? $("#room").offsetWidth + 28 : 20}px`)).observe($("#room"));
+setInterval(async () => { if (page === "activity" && !$("#laptop").hidden) { await loadActivity().catch(() => {}); drawLaptop(); } }, 4000);
 (async function loop() { await refresh(); setTimeout(loop, 1500); })();

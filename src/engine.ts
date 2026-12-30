@@ -1,3 +1,4 @@
+import { did } from "./activity.ts";
 import { announce, finished, handOver, needHelp } from "./chat.ts";
 import { randomUUID } from "node:crypto";
 import { ask, inputBudget, type Ask } from "./llm.ts";
@@ -70,7 +71,7 @@ export async function runJob(job: Job, from = 0): Promise<void> {
       // In a department, the work goes from desk to desk, and you can hear it.
       if (i > from && agent.room && before?.agentName) say(before.agentId!, `${agent.name}, my part is ready. ${step.title} is next.`);
       if (i > from && before?.agentId) handOver(job, before.agentId, agent, before.title, step.title);
-      log(job, `${agent.name} started: ${step.title}`);
+      log(job, `${agent.name} started: ${step.title}`); did(agent.id, "started", `Started "${step.title}" for ${job.title}`, job.id);
       load.set(agent.id, (load.get(agent.id) ?? 0) + 1);
       const turn = (busy.get(agent.id) ?? Promise.resolve()).then(() => runStep(job, step, i, agent));
       busy.set(agent.id, turn.catch(() => {}));

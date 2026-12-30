@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { did } from "./activity.ts";
 import { emailReady, renderDoc, sendFiles } from "./report.ts";
 import { filePath, hasFile, readFile, save, state, writeFile, type Agent, type Job } from "./store.ts";
 import { assistant, leaderOf, rooms, teamOf, type Team } from "./teams.ts";
@@ -39,6 +40,7 @@ export async function deliver(who: Agent | Team | "all", words = "", only?: stri
     try { await sendFiles(jobs.length === 1 ? jobs[0]!.title : `Finished work from the ${place}`, `Hello,\n\nHere is the finished work you asked for. The PDF is attached.\n\nKind regards,\n${from?.name ?? assistant.name}`, files); mail = "A copy is in your email too."; for (const x of state.inbox) if (jobs.some((j) => j.id === x.job)) x.emailed = true; }
     catch (e) { mail = `The email did not work: ${e instanceof Error ? e.message : e}`; }
   }
+  for (const j of jobs) did(sender, "sent", `Sent the PDF of ${j.title} to your laptop${state.inbox.some((x) => x.job === j.id && x.emailed) ? " and email" : ""}`, j.id);
   save();
   return { from: sender, text: `Of course. ${what} ${jobs.length === 1 ? "is" : "are"} on your laptop now, under From my team. ${mail}` };
 }

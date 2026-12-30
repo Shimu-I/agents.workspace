@@ -1,5 +1,6 @@
 import { now } from "./performance.ts";
 import { books } from "./shelf.ts";
+import { did } from "./activity.ts";
 import { deliver, wantsFile } from "./deliver.ts";
 import { emailReady } from "./report.ts";
 import { save, state, type Agent, type Job, type Post } from "./store.ts";
@@ -81,7 +82,7 @@ export async function shareConcerns(most = 1) {
   const list = state.agents.map((a) => ({ a, c: concernsOf(a).find((c) => !said(a.id, c.about)) })).filter((x) => x.c), start = Math.floor(Math.random() * list.length), pick = [...list.slice(start), ...list.slice(0, start)].filter((x, i, all) => all.findIndex((y) => y.c!.about.split(" ")[0] === x.c!.about.split(" ")[0]) === i).slice(0, most);
   if (!pick.length) { if (most > 1) post({ room: "all", from: assistant.id, kind: "text", text: "I asked everyone. Nobody has a new concern at the moment." }); return; }
   for (const { a, c } of pick) {
-    post({ room: "all", from: a.id, kind: "concern", about: c!.about, text: c!.text });
+    post({ room: "all", from: a.id, kind: "concern", about: c!.about, text: c!.text }); did(a.id, "concern", `Shared a concern: ${c!.text}`);
     const mates = state.agents.filter((x) => x.id !== a.id), mate = mates.find((x) => teamOf(x) === teamOf(a) && placeOf(state.agents, x).leader) ?? mates[Math.floor(Math.random() * mates.length)]!;
     try { const text = await reply(mate, [`${a.name}: ${c!.text}`, `Manager: ${mate.name}, please answer your colleague ${a.name} in one kind and helpful sentence. Speak to ${a.name}, not to me. Do not promise anything.`]); if (text) post({ room: "all", from: mate.id, kind: "text", text }); } catch { /* the AI is busy: the concern still stands */ }
     save();

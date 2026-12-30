@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { did } from "./activity.ts";
 import { post } from "./chat.ts";
 import { isRunning } from "./engine.ts";
 import { ask, model, provider } from "./llm.ts";
@@ -145,7 +146,7 @@ let resting = onBreak();
 export function checkBreak() {
   const on = onBreak(); if (on === resting) return; resting = on;
   const text = on ? "It is break time. Please enjoy a coffee or a good book." : "The break is over. Thank you, everyone. Back to our desks, please.";
-  say(assistant.id, text); post({ room: "all", from: assistant.id, kind: "text", text });
+  did("all", on ? "break" : "work", on ? "The break started" : "The break ended"); say(assistant.id, text); post({ room: "all", from: assistant.id, kind: "text", text });
 }
 export function startWatching() {
   const model = () => void checkModel().then(look), files = () => void checkCode().catch((e) => crash(e, "server"));

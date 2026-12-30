@@ -4,16 +4,17 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { checkBreak, onBreak, askAssistant, checkDay, crash, dailyReport, problems, solved, startWatching, tellDay } from "./assistant.ts";
 import { chatRooms, decided, fillChats, post, recent, roomUpdate, shareConcerns, write } from "./chat.ts";
+import { activity, did } from "./activity.ts";
 import { deliver, wantsFile } from "./deliver.ts";
 import { library } from "./library.ts";
 import { bookFile, openBook, putBook, readMore, shelves, tend, visits } from "./shelf.ts";
-import { assistant, colors, leaderOf, levels, placeOf, rooms, type Team } from "./teams.ts";
+import { assistant, colors, leaderOf, levels, placeOf, rooms, teamOf, type Team } from "./teams.ts";
 import { createJob, isBusy, isRunning, runJob } from "./engine.ts";
 import { model, provider, warmUp } from "./llm.ts";
 import { logWork, teamReport } from "./performance.ts";
 import { emailReady, sendFiles, sendNote, sendReport } from "./report.ts";
 import { appreciate, callIn, giveTurn, meeting, presentSlide, say, shakeHands, showSlide, speech, talk } from "./talk.ts";
-import { MAX_AGENTS, core, conversations, record, filePath, hasFile, readFile, roles, save, state, writeFile, type Job, type Role } from "./store.ts";
+import { MAX_AGENTS, core, conversations, nameFor, record, filePath, hasFile, readFile, roles, save, state, writeFile, type Job, type Role } from "./store.ts";
 
 const port = Number(process.env.PORT || 4310);
 const hosts = [`localhost:${port}`, `127.0.0.1:${port}`];
@@ -221,10 +222,13 @@ const actions: Record<string, (body: any) => unknown> = {
   },
   "/api/meeting"(b) {
     if (b.action === "start" && !meeting.active) {
-      meeting.active = true; meeting.lines.length = 0;
-      say(core()[0]!.id, "We are coming to the meeting room.", "meeting");
+      const asked = Array.isArray(b.ids) && b.ids.length ? state.agents.filter((a) => b.ids.includes(a.id)) : core(); need(asked.length, "Choose at least one person.");
+      meeting.active = true; meeting.lines.length = 0; meeting.ids = asked.map((a) => a.id);
+      const teams = [...new Set(asked.map((a) => teamOf(a)))], whole = teams.filter((t) => state.agents.every((a) => teamOf(a) !== t || asked.includes(a))), who = asked.length === state.agents.length ? "everyone" : asked.length > 3 && whole.length === teams.length ? teams.map((t) => t === "office" ? "the team office" : `the ${rooms[t]} team`).join(" and ") : asked.map((a) => a.name).join(", ");
+      did("me", "meeting", `Called a meeting with ${who}`);
+      const first = asked.find((a) => placeOf(state.agents, a).leader) ?? asked[0]!; say(first.id, asked.length > 1 ? "We are coming to the meeting room." : "I am coming to the meeting room.", "meeting");
     } else if (b.action === "end" && meeting.active) {
-      meeting.active = false;
+      meeting.active = false; meeting.ids = []; did("me", "meeting", "Ended the meeting");
       if (!meeting.lines.length) return;
       const planner = core().find((a) => a.role === "planner") ?? core()[0]!;
       const job = createJob({ kind: "custom", title: `Meeting notes, ${today()}`, instructions: "Write short meeting notes from this conversation. Use these headings:\n## What we discussed\n## What we decided\n## Tasks (who does what)\n## Problems and limits\nOnly include what was really said." }, planner.id);
@@ -276,6 +280,26 @@ async function readBody(req: http.IncomingMessage) {
   try { return JSON.parse(Buffer.concat(chunks).toString() || "{}"); } catch { throw new UserError("Bad request."); }
 }
 
+/** What you did, in one short sentence for the activity page. It is read before the action. Your words are written at once, everything else only when it worked. */
+function noteFor(url: string, b: any): [string, string, string?] | undefined {
+  const job = state.jobs.find((j) => j.id === (b.job ?? b.id)), name = nameFor(b.agentId ?? b.id), post = state.chat.find((p) => p.id === b.id), short = (t: unknown) => { const s = String(t ?? "").trim(); return s.length > 90 ? `${s.slice(0, 90)}...` : s; };
+  switch (url) {
+    case "/api/jobs": return ["gave", `Gave new work: ${short(b.instructions || b.file?.name || b.topics || (b.kind === "news" ? "AI news" : b.kind))}`];
+    case "/api/jobs/remove": return job && ["removed", `Deleted the work ${job.title}`];
+    case "/api/steps": return job && [{ approve: "approved", feedback: "sentBack" }[b.action as string] ?? "retry", { approve: `Approved ${job.title}`, feedback: `Sent back ${job.title}: ${short(b.comment)}`, retry: `Asked to try ${job.title} again`, light: `Asked for a lighter version of ${job.title}` }[b.action as string] ?? `Changed ${job.title}`, job.id];
+    case "/api/agents": return ["people", `Added ${short(b.name)} to the team office`];
+    case "/api/agents/remove": return ["people", `Removed ${name} from the team office`];
+    case "/api/talk": return ["talked", `${b.agentId ? `Said to ${name}` : "Said in the meeting"}: ${short(b.text)}`];
+    case "/api/chat": return ["wrote", `Wrote in ${chatRooms[b.room] ?? "a chat"}: ${short(b.text)}`];
+    case "/api/chat/answer": return b.yes && post ? ["talked", post.kind === "offer" ? `Said yes to work from ${nameFor(post.from)}` : `Accepted a talk with ${nameFor(post.from)}`] : undefined;
+    case "/api/shake": return ["shook", `Shook hands with ${name}`];
+    case "/api/appreciate": return ["appreciated", `Said well done to ${name}`];
+    case "/api/books": return ["book", `Put a book in the library: ${short(b.title || b.name)}`];
+    case "/api/news": case "/api/daily": return ["schedule", b.tell ? "Asked for the day summary" : "Changed the schedule"];
+    case "/api/break": return ["break", b.now === true ? "Started a break" : b.now === false ? "Ended the break" : "Changed the break time"];
+  }
+}
+
 http.createServer(async (req, res) => {
   const send = (code: number, body: unknown) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
   try {
@@ -286,13 +310,16 @@ http.createServer(async (req, res) => {
       if (req.headers.origin !== url.origin || !req.headers["content-type"]?.startsWith("application/json")) return send(403, { error: "Not allowed" });
       const action = Object.hasOwn(actions, url.pathname) ? actions[url.pathname] : undefined;
       if (!action) return send(404, { error: "Not found" });
-      const result = await action(await readBody(req));
+      const body = await readBody(req), known = noteFor(url.pathname, body), first = ["/api/talk", "/api/chat"].includes(url.pathname);
+      if (known && first) did("me", ...known); // your words come before their answer
+      const result = await action(body);
+      if (known && !first) did("me", ...known);
       save();
       return send(200, result ?? {});
     }
     if (url.pathname === "/api/state") {
       lastSeen = Date.now();
-      return send(200, { agents: state.agents.map((a) => ({ ...a, ...placeOf(state.agents, a), busy: isBusy(a.id) })), chat: recent(), inbox: state.inbox.filter((x) => state.jobs.some((j) => j.id === x.job)), chatRooms, colors, levels, jobs: state.jobs.map((j) => ({ ...j, running: isRunning(j.id) })), news: state.news, daily: state.daily, rest: state.rest, onBreak: onBreak(), rooms, assistant: { ...assistant, screen: { problems: problems().filter((p) => p.level === "problem").length } }, problems: problems(), shelf: shelves(), visits: Object.fromEntries(Object.entries(visits).filter(([, v]) => Date.now() - v.at < 45_000)), maxAgents: MAX_AGENTS, ai: { provider, model }, emailReady, speech, meeting: meeting.active });
+      return send(200, { agents: state.agents.map((a) => ({ ...a, ...placeOf(state.agents, a), busy: isBusy(a.id) })), chat: recent(), inbox: state.inbox.filter((x) => state.jobs.some((j) => j.id === x.job)), chatRooms, colors, levels, jobs: state.jobs.map((j) => ({ ...j, running: isRunning(j.id) })), news: state.news, daily: state.daily, rest: state.rest, onBreak: onBreak(), meetingIds: meeting.ids, rooms, assistant: { ...assistant, screen: { problems: problems().filter((p) => p.level === "problem").length } }, problems: problems(), shelf: shelves(), visits: Object.fromEntries(Object.entries(visits).filter(([, v]) => Date.now() - v.at < 45_000)), maxAgents: MAX_AGENTS, ai: { provider, model }, emailReady, speech, meeting: meeting.active });
     }
     if (url.pathname === "/api/team") return send(200, { ...teamReport(), today: dailyReport() });
     if (url.pathname === "/api/library") return send(200, library((url.searchParams.get("q") ?? "").slice(0, 100)));
@@ -302,6 +329,7 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { "content-type": /\.pdf$/i.test(f) ? "application/pdf" : "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
       return void fs.createReadStream(f).pipe(res);
     }
+    if (url.pathname === "/api/activity") return send(200, activity());
     if (url.pathname === "/api/history") return send(200, conversations.slice(-1000));
     if (url.pathname.startsWith("/vendor/")) {
       const root = path.resolve("node_modules/three");

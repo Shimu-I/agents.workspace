@@ -68,7 +68,7 @@
   <div class="lid"><div class="glass">
     <nav class="side" aria-label="Laptop pages">
       <div class="owner"><span id="lap-face"></span><b>Manager</b></div>
-      <button data-page="board">Work board</button><button data-page="inbox">From my team</button><button data-page="library">Library</button><button data-page="team">Team</button><button data-page="plan">Schedule</button><button data-page="problems">Problems</button>
+      <button data-page="board">Work board</button><button data-page="inbox">From my team</button><button data-page="library">Library</button><button data-page="team">Team</button><button data-page="activity">Activity</button><button data-page="plan">Schedule</button><button data-page="problems">Problems</button>
       <button class="primary" id="new-job">Give new work</button>
     </nav>
     <div class="pane">
@@ -85,7 +85,7 @@
       </div>
       <div class="page" id="page-work" hidden><article id="job"></article></div>
     </div>
-  </div><div class="taskbar"><span class="apps"><button data-page="board" data-icon="board">Work board</button><button data-page="inbox" data-icon="inbox">From my team</button><button data-page="library" data-icon="book">Library</button><button data-page="team" data-icon="chart">Team</button><button data-page="plan" data-icon="calendar">Schedule</button><button data-page="problems" data-icon="warn">Problems</button></span><span class="clock"></span></div></div>
+  </div><div class="taskbar"><span class="apps"><button data-page="board" data-icon="board">Work board</button><button data-page="inbox" data-icon="inbox">From my team</button><button data-page="library" data-icon="book">Library</button><button data-page="team" data-icon="chart">Team</button><button data-page="activity" data-icon="clock">Activity</button><button data-page="plan" data-icon="calendar">Schedule</button><button data-page="problems" data-icon="warn">Problems</button></span><span class="clock"></span></div></div>
   <div class="deck"><i></i></div>
 </section>
 
@@ -130,6 +130,7 @@
   <menu><button type="button" data-close>Cancel</button><button type="submit" class="primary">Start presenting</button></menu>
 </form></dialog>
 
+<dialog id="meet-dialog"><form method="dialog"><h2>Who comes to the meeting?</h2><div id="meet-who"></div><menu><button>Cancel</button><button type="button" class="primary" id="meet-go"></button></menu></form></dialog>
 <dialog id="keys-dialog"><form method="dialog"><h2>Keys and commands</h2><div id="keys-list"></div><menu><button class="primary">Close</button></menu></form></dialog>
 <dialog id="history-dialog"><form method="dialog"><h2>What was said</h2><div id="history-lines"></div><menu><button class="primary">Close</button></menu></form></dialog>
 
