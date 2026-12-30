@@ -121,8 +121,16 @@ Each problem is also a closed issue on GitHub.
 
 **28. The meeting room was too small**
 - Cause: it had 6 chairs, because only the first three agents could come. Now 13 people can be invited.
-- Fix: a longer table with 9 chairs, and 8 chairs along the sides. A test calls everyone and checks that each person has a seat and nobody overlaps.
+- Fix: the table grows and more chairs come when the meeting is bigger. The walking map of that room is measured again each time. A test calls everyone and checks that each person has a seat and nobody overlaps.
 
 **29. My own view looked at the wall behind me**
 - Cause: when I sit, the camera moves in front of me to show my face. Changing to my own eyes kept that direction.
 - Fix: the direction is worked out again each time the view changes.
+
+**30. The floor arrow ran away from the cursor**
+- Cause: the arrow had to be 1 to 7 meters from me, so it was pushed away when I pointed near my feet. After scrolling, it circled around me and did not follow the cursor at all.
+- Fix: the arrow lies exactly on the floor point under the cursor. Scrolling only turns it. A test points at 125 places in five rooms, and the arrow is never more than 6 pixels away.
+
+**31. A plan was understood as "everyone, please speak"**
+- Cause: words like "each of you" inside a plan started a round of opinions.
+- Fix: a longer statement is a plan. Only a question, or a sentence that starts with a name, calls people directly.

@@ -68,6 +68,7 @@ That last point is the most important idea in the project. A small AI model make
 | `llm.ts` | Talks to the AI model, with a waiting line |
 | `talk.ts` | Conversations, meetings, raised hands, polite limits |
 | `chat.ts` | Group chats, concerns, and the update a leader gives |
+| `round.ts` | The question round in a meeting, and the personal messages afterwards |
 | `activity.ts` | Writes down what you and the team did |
 | `deliver.ts` | "Send that to me": one PDF for your laptop and your email |
 | `shelf.ts` | Your private library: reading, summaries and search |
@@ -225,6 +226,8 @@ When we need exact fields, we give the model a **schema** (a form to fill in), s
 - An agent asks to talk only for a real reason: a task failed, was too big, or was changed after your feedback.
 - In the common group, people share concerns. Code finds them in the real data: work that waits too long for you, a task that failed, a day without work, missing books or email settings. The same person does not repeat a concern on the same day. A colleague answers with the AI.
 - Press **Yes, let's talk**. You both walk to the meeting room, sit down face to face, and they start. When you end the talk, they go back to their desk.
+
+**The question round.** You explain a plan. The AI then plays each person, one after another, and answers in a fixed form: a question, or "clear" with one sentence about their part. A question that is too similar to an earlier one is dropped. The first question is spoken as soon as it is ready, while the others still think. Your answer is checked by the AI: does it answer the question? If not, the person asks once more. After that, or when you press **Next person**, the question stays open, and it is sent to you as a personal message after the meeting.
 
 **Send that to me.** Code recognises the sentence. It takes the newest finished work of that person or room. If there is no PDF yet, it puts all parts together in one. The PDF appears on your laptop under **From my team**. When the email settings are filled in, a copy goes to your own address. Nobody else can be chosen.
 

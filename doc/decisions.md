@@ -53,6 +53,9 @@ Each decision has what we chose, what else was possible, and why.
 | Stop keeps the word, a new topic clears it | Always start again | You lose nothing when you only need a moment |
 | Concerns come from real data | Let the AI invent feelings | A concern should be something you can solve |
 | Activity is a file where lines are only added | Put it in the main data file | Fast, and nothing is lost when the app closes |
+| One question at a time in a meeting | A list with all questions | It feels like a real talk, and you can answer by voice |
+| Open questions become personal messages | Keep asking until it is clear | A meeting must be able to end |
+| The table grows with the meeting | Always a big table | The room looks right for 2 people and for 14 |
 | You choose who comes to a meeting | Always the same three people | A small meeting is faster, because each person needs time to think |
 | PDFs go only to your own email | Any address | No private file can leave by mistake |
 | Voice from the browser | A paid voice service | Free, nothing to install |

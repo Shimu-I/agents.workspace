@@ -15,6 +15,7 @@ Every change and new idea goes here, newest day first.
 - A key for every movement.
 - Call a meeting with everyone, a department, or only some people, in a room that is big enough.
 - An activity page: what I did, what each person did, and what each team did.
+- In a meeting I explain my plan, and each person asks questions. Who is still not sure writes me a personal message.
 - Two videos: a short one that shows the idea, and a full presentation with a voice.
 
 ### Built
@@ -30,7 +31,9 @@ Every change and new idea goes here, newest day first.
 - Keys for everything, and a help window with "?".
 - A click on my own chair makes me stand up.
 - Choose who comes to a meeting, or say "call a meeting with Research". A mix of teams and people works too.
-- The meeting room now has a longer table and 17 seats instead of 6.
+- The meeting room has 6 chairs. For a bigger meeting the table grows, and more of the same chairs come: 10 or 14. Later it is small again.
+- Question round: everyone thinks about my plan, asks one after another, and says what they will do. Small marks show who understands it.
+- Personal chat: open questions arrive there after the meeting, with a button to talk about it.
 - Activity page on the laptop, with a filter for each team and person. It is saved in `data/activity.jsonl`.
 - A guide for the CEO, a study guide, all decisions, and all problems with their fixes.
 
@@ -39,6 +42,7 @@ Every change and new idea goes here, newest day first.
 - People overlapped with the chair they pulled out. Nobody held the chair while they walked around it, so it slid back into them. Now it stays, they stand in front of it, turn, and sit down with their feet in one place.
 - Answers in a chat were sometimes written to the wrong person.
 - A talk could follow me to another room.
+- The arrow on the floor moved away from the cursor. Now it lies exactly under it, and I walk around furniture to reach it.
 - Looking through my own eyes while sitting showed the wall behind me.
 - After leaving a talk with Esc, the keys did not work until I clicked the office.
 

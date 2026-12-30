@@ -12,7 +12,7 @@ You are the manager of this office. This page shows a normal day, every key, and
 6. **Review.** Read the work. Approve it, or write what to change.
 7. **Get the PDF.** Say "send that to me". It comes to your laptop, and to your email when it is set up.
 8. **Talk.** Accept a talk in the chat. You both walk to the meeting room and sit down.
-9. **Meet.** Press `M` and choose who comes: everyone, a whole department, or single people. They raise a hand, and you choose who speaks.
+9. **Meet.** Press `M` and choose who comes: everyone, a whole department, or single people. The table grows when many people come. Explain your plan: each person asks a question or says what they will do. Answer, or press **Next person**. Who is still not sure writes to you in the **Personal** chat.
 10. **Take a break.** Press `B`. Everybody goes to the cafe or the library. Press it again to go back to work.
 11. **Finish.** Ask Grace about today. She tells you what everyone did.
 
@@ -25,7 +25,7 @@ You are the manager of this office. This page shows a normal day, every key, and
 | `↑` `↓` | Walk forward and back |
 | `←` `→` | Turn left and right |
 | `Q` `R` or the mouse wheel | Turn the arrow on the floor |
-| `Space` or a double-click on the floor | Walk to the arrow |
+| `Space` or a double-click on the floor | Walk to the arrow. It is always under your cursor |
 | `X` | Walk through the door, in or out |
 | `1` to `9` | Go to a room: entrance, my office, team office, meeting room, cafe, library, research, documents, newsroom |
 | Drag with the mouse | Look around |
@@ -83,6 +83,9 @@ You are the manager of this office. This page shows a normal day, every key, and
 | "How is the work going?" | An exact answer from the real data |
 | "Can we talk?" | You go to the meeting room together |
 | "Call a meeting with Research" | That team comes to the meeting room. Names work too: "with Documents and Leo" |
+| Your plan, in a meeting | Everyone may ask about it, one after another |
+| "Next" in a meeting | The next person asks. This one writes to you later |
+| "Any questions?" in a meeting | A new question round about your plan |
 | "Everyone, ..." in a meeting | All may answer, one after another |
 | "Robert, ..." in a meeting or a chat | Only Robert answers |
 | "Any problems?" to Grace | What is wrong, and where |
