@@ -37,7 +37,7 @@ Every change and new idea goes here, newest day first.
 - Personal chat: open questions arrive there after the meeting, with a button to talk about it.
 - Activity page on the laptop, with a filter for each team and person. It is saved in `data/activity.jsonl`.
 - A guide for the CEO, a study guide, all decisions, and all problems with their fixes.
-- The videos are no longer between the project files on GitHub. They are on the branch `media`. The README shows only the short moving picture, without video links.
+- The videos are no longer between the project files on GitHub. They stay on my computer. The README shows only the short moving picture, without video links.
 - A film: the CEO walks through the office and every team leader welcomes her. The [script](tour-script.md) is in this folder.
 - "Where is everything saved?" in the start guide.
 - Steps for getting reports by email, in the start guide.
