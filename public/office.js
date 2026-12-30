@@ -84,13 +84,15 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     return "sat";
   }
   /** Walk to the side of this chair, then sit down on it. */
-  function take(x, then, quick) {
+  let satAt = -9000, heading = null; // the chair you are walking to
+  function take(x, then, quick = true) {
     stand();
-    goal = null; me.speed = 2.6;
+    heading = x; goal = null; me.speed = 3;
     const way = sitDown(x.c, quick);
     me.walk([...route([you.x, you.z], Array.isArray(way[0]) ? way[0] : [way[0].x, way[0].z]), ...way], () => {
+      heading = null;
       if (takenBy(x.key)) { [you.x, you.z] = x.c.side; return onNote("Someone just sat down there."); }
-      seat = x; if (then) return then();
+      seat = x; satAt = performance.now(); if (then) return then();
       face(x);
     });
   }
@@ -100,7 +102,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     const best = ways.map((w) => ({ w: front + w, far: roomBehind(front + w, -0.12, x.c) })).reduce((a, b) => (b.far > a.far + 0.3 ? b : a)).w;
     if (selected === null) { yaw = view.yaw + Math.atan2(Math.sin(best - view.yaw), Math.cos(best - view.yaw)); pitch = -0.12; }
   }
-  function stand() { watching = false; if (me.walking) { me.path = []; me.reach = null; if (!free(you.x, you.z) && !slide(you)) { const c = chairs.map((x) => x.c).sort((a, b) => Math.hypot(a.x - you.x, a.z - you.z) - Math.hypot(b.x - you.x, b.z - you.z))[0]; [you.x, you.z] = c.side; } } me.carry = null; if (!seat) return; [you.x, you.z] = seat.c.side; seat = null; }
+  function stand() { watching = false; heading = null; if (me.walking) { me.path = []; me.reach = null; if (!free(you.x, you.z) && !slide(you)) { const c = chairs.map((x) => x.c).sort((a, b) => Math.hypot(a.x - you.x, a.z - you.z) - Math.hypot(b.x - you.x, b.z - you.z))[0]; [you.x, you.z] = c.side; } } me.carry = null; if (!seat) return; [you.x, you.z] = seat.c.side; seat = null; }
   /** How far the camera can move back in this direction before it meets a wall. */
   function roomBehind(way, tilt, from = you) {
     const fx = -Math.sin(way) * Math.cos(tilt), fz = -Math.cos(way) * Math.cos(tilt);
@@ -191,6 +193,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     // Around furniture if needed. At the end you look where the arrow pointed.
     const way = route([you.x, you.z], to.to); if (way.length === 1) look(Math.atan2(you.x - to.to[0], you.z - to.to[1])); me.walk(way, () => look(to.yaw));
   }
+  const SEE = 16; // you can click a seat anywhere in the room, in metres
   /** What is under the mouse: a person, a screen, a chair, the presentation screen or your laptop. */
   function hitAt(point) {
     ray.setFromCamera(point, camera);
@@ -212,24 +215,27 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     }
     // A click anywhere on a sofa or chair counts, also between two seats. Nothing behind it is clicked by accident.
     const at = (h) => { const q = ray.ray.direction.y < -0.02 ? (camera.position.y - h) / -ray.ray.direction.y : 99; return { q, x: camera.position.x + ray.ray.direction.x * q, z: camera.position.z + ray.ray.direction.z * q }; };
-    const spot = at(0.5), pc = ray.intersectObject(office.laptop, false)[0], soft = !pc && spot.q < 11 && spot.q < (hit?.distance ?? 99) ? seats.map((x) => ({ x, d: Math.hypot(x.c.x - spot.x, x.c.z - spot.z) })).filter((s) => s.d < 0.62).sort((a, b) => a.d - b.d)[0]?.x : null;
+    const spot = at(0.5), pc = ray.intersectObject(office.laptop, false)[0], soft = !pc && spot.q < SEE && spot.q < (hit?.distance ?? 99) ? seats.map((x) => ({ x, d: Math.hypot(x.c.x - spot.x, x.c.z - spot.z) })).filter((s) => s.d < 0.62).sort((a, b) => a.d - b.d)[0]?.x : null;
     // While you sit, your own chair and your own body mean: stand up.
     if (seat && !onStage && !pc && !(hit && hit.object !== seat.target && hit.distance < camera.position.distanceTo(me.root.position) - 0.4)) {
       const q = new THREE.Vector3(seat.c.x, 0.62, seat.c.z); if ((me.root.visible && ray.ray.distanceToPoint(q) < 0.42) || Math.hypot(spot.x - q.x, spot.z - q.z) < 0.4) return { own: true };
     }
-    if (soft && clear(camera.position.x, camera.position.z, spot.x, spot.z)) return { chair: soft };
+    if (soft && (clear(camera.position.x, camera.position.z, spot.x, spot.z) || clear(you.x, you.z, spot.x, spot.z))) return { chair: soft };
     if (pc && pc.distance < 11 && clear(camera.position.x, camera.position.z, pc.point.x, pc.point.z)) return { laptop: true };
-    if (!hit || hit.distance > 11) return null;
+    if (!hit || hit.distance > (seats.some((x) => x.target === hit.object) ? SEE : 11)) return null;
     const o = hit.object, back = Math.max(0, hit.distance - 0.5), d = ray.ray.direction, from = camera.position;
     const person = staff.find((s) => s.body.target === o), desk = office.desks.findIndex((x) => x.screen === o), owner = desk < 0 ? undefined : staff.find((s) => s.desk === desk);
     if (desk >= 0 && !owner) return null;
     if (!person && !clear(from.x, from.z, from.x + d.x * back, from.z + d.z * back)) return null; // behind a wall
     return { person, head: Boolean(person && hit.point.y > person.body.head.getWorldPosition(new THREE.Vector3()).y - 0.06), owner, chair: seats.find((x) => x.target === o), board: office.screens.includes(o), laptop: o === office.laptop, library: o === office.shelves, team: Object.keys(office.boards).find((k) => office.boards[k].mesh === o) };
   }
-  let waiting, used = -1000; // a click on a person waits a moment, because a double-click on the head means "well done"
+  let clicked = -9000, waiting, used = -1000; // a click on a person waits a moment, because a double-click on the head means "well done"
   function pick(e) {
-    if (performance.now() - used < 450 || act) return;
+    // Many people click again while they walk to a chair. These extra clicks do not start again, open something else, or make you stand up.
+    const now = performance.now(), again = now - clicked < 2000; clicked = now;
+    if ((heading && me.walking) || now - satAt < 2000 || now - used < 450 || act) return;
     const hit = hitAt(aim(e));
+    if (seat && again && (hit?.own || hit?.chair)) return;
     if (!hit) return;
     if (hit.shelf) { used = performance.now(); return hit.book ? takeBook(hit.book, office.myShelves.indexOf(hit.shelf)) : onAddBook(hit.shelf.section); }
     if (hit.door) { used = performance.now(); return useDoor(hit.door, hit.leave); }
@@ -256,7 +262,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     if (++tick % 5) return;
     hover = mouse && !drag && !act && !goal && !lens && !me.walking ? hitAt(mouse) : null;
     const key = !hover ? "" : hover.own ? "up" : hover.door ? (hover.leave ? "leave" : `enter:${hover.door.name}`) : hover.shelf ? (hover.book ? `book:${hover.book.title}` : "addbook") : hover.head ? "head" : hover.person ? "talk" : hover.owner ? "computer" : hover.laptop ? "laptop" : hover.library ? "library" : hover.team ? "team" : hover.board ? (onStage || watching ? "" : "present") : onStage ? "" : "sit";
-    ring.visible = key === "sit"; if (ring.visible) ring.position.set(hover.chair.c.x, 0.035, hover.chair.c.z);
+    const goalSeat = heading && me.walking ? heading : key === "sit" ? hover.chair : null; ring.visible = Boolean(goalSeat); if (goalSeat) ring.position.set(goalSeat.c.x, 0.035, goalSeat.c.z);
     if (key !== hoverKey) { hoverKey = key; canvas.style.cursor = key ? "pointer" : ""; onHover(key); }
   }
 

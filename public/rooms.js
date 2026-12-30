@@ -147,7 +147,8 @@ export function buildOffice(scene) {
     }
     return seats;
   };
-  const pouf = (x, z, mat = mats.fabricDark) => { shade(0.75, 0.75, x, z); cyl(mat, 0.27, 0.27, 0.36, x, 0.2, z, 28); cyl(mat, 0.25, 0.27, 0.05, x, 0.4, z, 28); at(x, 0, z, 0, () => block(0.5, 0.5)); };
+  const stools = []; // you can sit on them, and you look at the table
+  const pouf = (x, z, mat = mats.fabricDark, look = [x, z + 1]) => { stools.push({ x, z, ry: Math.atan2(look[0] - x, look[1] - z), top: 0.42 }); shade(0.75, 0.75, x, z); cyl(mat, 0.27, 0.27, 0.36, x, 0.2, z, 28); cyl(mat, 0.25, 0.27, 0.05, x, 0.4, z, 28); at(x, 0, z, 0, () => block(0.5, 0.5)); };
   /** A light in the shape of a rounded rectangle, hanging from the ceiling. */
   const ringLamp = (x, z, w, d, y = 2.6) => at(x, y, z, 0, () => {
     const shape = (k) => { const a = w / 2 - k, b = d / 2 - k, r = 0.34 - k, p = new THREE.Shape(); p.moveTo(-a + r, -b); p.lineTo(a - r, -b); p.quadraticCurveTo(a, -b, a, -b + r); p.lineTo(a, b - r); p.quadraticCurveTo(a, b, a - r, b); p.lineTo(-a + r, b); p.quadraticCurveTo(-a, b, -a, b - r); p.lineTo(-a, -b + r); p.quadraticCurveTo(-a, -b, -a + r, -b); return p; };
@@ -418,7 +419,7 @@ export function buildOffice(scene) {
   box(mats.navy, 0.5, H, 0.9, 13.8, H / 2, 3.6); at(13.8, 0, 3.6, 0, () => block(0.5, 0.9, 0, 0, true)); sign(0.8, 0.8, 13.54, 1.9, 3.6, -Math.PI / 2, (g, w, h) => cupIcon(g, w / 2, h / 2 + 0.04, 1.1, "#fff3d6"));
   const rest = [];
   for (const x of [5.3, 8.6]) { cyl(mats.oak, 0.48, 0.48, 0.035, x, 0.74, 0.9, 36); cyl(mats.black, 0.035, 0.035, 0.72, x, 0.37, 0.9); cyl(mats.black, 0.26, 0.28, 0.02, x, 0.012, 0.9, 28); shade(1.4, 1.4, x, 0.9); at(x, 0, 0.9, 0, () => block(0.7, 0.7)); smallPlant(x, 0.757, 0.9, 0.8); for (const s of [-1, 1]) rest.push(chairAt(x + s * 0.68, 0.9, s < 0 ? Math.PI / 2 : -Math.PI / 2, 0.757, "tub")); }
-  rug(5.6, 3.9, 9.3, 5.4); rest.push(...curvedSofa(9.3, 4.6, 0, 1.95, 2.3, 7)); cyl(mats.oak, 0.45, 0.45, 0.04, 9.3, 0.4, 4.7, 36); cyl(mats.black, 0.03, 0.2, 0.38, 9.3, 0.2, 4.7); at(9.3, 0, 4.7, 0, () => block(0.75, 0.75)); smallPlant(9.2, 0.42, 4.7, 1.2); box(mats.wine, 0.2, 0.03, 0.27, 9.5, 0.435, 4.65, 0, 0.4); pouf(8.05, 3.9); pouf(10.6, 3.9, mats.tub);
+  rug(5.6, 3.9, 9.3, 5.4); rest.push(...curvedSofa(9.3, 4.6, 0, 1.95, 2.3, 7)); cyl(mats.oak, 0.45, 0.45, 0.04, 9.3, 0.4, 4.7, 36); cyl(mats.black, 0.03, 0.2, 0.38, 9.3, 0.2, 4.7); at(9.3, 0, 4.7, 0, () => block(0.75, 0.75)); smallPlant(9.2, 0.42, 4.7, 1.2); box(mats.wine, 0.2, 0.03, 0.27, 9.5, 0.435, 4.65, 0, 0.4); pouf(8.05, 3.9, undefined, [9.3, 4.7]); pouf(10.6, 3.9, mats.tub, [9.3, 4.7]);
   at(12.3, 0, 6.6, 0, () => { cyl(mats.black, 0.16, 0.18, 0.03, 0, 0.015, 0, 20); cyl(mats.black, 0.012, 0.012, 1.5, 0, 0.75, 0, 8); put(mats.glow, new THREE.SphereGeometry(0.17, 20, 14), 0, 1.62, 0); block(0.3, 0.3); });
   bigPlant(13.3, 7.1, 1.2); bigPlant(3, 7.2, 1.2); bigPlant(3.1, -0.9, 1.1); ringLamp(7, 0.9, 5, 1.3); ringLamp(9.3, 4.9, 2.6, 2.2);
   for (const z of [2.8, 6.5]) beam(2.2, z, 14, z);
@@ -453,7 +454,7 @@ export function buildOffice(scene) {
     smallPlant(x, 0.762, -19, 1.2); cyl(mats.black, 0.08, 0.09, 0.02, x + 0.1, 0.775, -19.95, 18); cyl(mats.black, 0.008, 0.008, 0.36, x + 0.1, 0.95, -19.95, 6); put(mats.glow, new THREE.SphereGeometry(0.075, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), x + 0.1, 1.12, -19.95); [mats.wine, mats.blue, mats.sand].forEach((m, i) => box(m, 0.2, 0.035, 0.27, x - 0.1, 0.78 + i * 0.036, -18.1, 0, 0.3 * i));
     for (const z of [-19.75, -18.25]) for (const s of [-1, 1]) study.push(chairAt(x + s * 0.72, z, s < 0 ? Math.PI / 2 : -Math.PI / 2)); ringLamp(x, -19, 1.2, 3);
   }
-  const nook = curvedSofa(-4.7, -20.6, Math.PI, 1.6, 1.9, 5); cyl(mats.oak, 0.42, 0.42, 0.04, -4.7, 0.4, -20.5, 36); cyl(mats.black, 0.03, 0.18, 0.38, -4.7, 0.2, -20.5); at(-4.7, 0, -20.5, 0, () => block(0.7, 0.7)); smallPlant(-4.75, 0.42, -20.5, 1); pouf(-5.75, -19.75); pouf(-3.75, -19.6, mats.tub);
+  const nook = curvedSofa(-4.7, -20.6, Math.PI, 1.6, 1.9, 5); cyl(mats.oak, 0.42, 0.42, 0.04, -4.7, 0.4, -20.5, 36); cyl(mats.black, 0.03, 0.18, 0.38, -4.7, 0.2, -20.5); at(-4.7, 0, -20.5, 0, () => block(0.7, 0.7)); smallPlant(-4.75, 0.42, -20.5, 1); pouf(-5.75, -19.75, undefined, [-4.7, -20.5]); pouf(-3.75, -19.6, mats.tub, [-4.7, -20.5]);
   at(-8.1, 0, -14, Math.PI, () => { for (const [x, w] of [[-3.6, 3.2], [4.1, 3]]) { box(mats.oak, w, 0.95, 0.34, x, 0.48, 0.3); for (const y of [0.08, 0.5]) { box(mats.navy, w - 0.1, 0.36, 0.02, x, y + 0.2, 0.46); books(x - w / 2 + 0.08, y, 0.4, Math.floor(w / 0.048), true); } box(mats.white, w + 0.04, 0.03, 0.38, x, 0.965, 0.3); block(w, 0.4, x, 0.3); smallPlant(x + 0.9, 0.98, 0.3, 1.3); smallPlant(x - 1, 0.98, 0.3, 1); } });
   bigPlant(-3, -14.8, 1.1); bigPlant(-13.1, -14.9, 1.2); for (const z of [-17, -21.5]) beam(-14, z, -2.2, z);
   let shelves; { const m = new THREE.Mesh(new THREE.BoxGeometry(11.4, 2.9, 0.4), new THREE.MeshBasicMaterial({ visible: false })); m.position.set(-8.1, 1.45, -23.2); scene.add(m); shelves = m; }
@@ -518,7 +519,7 @@ export function buildOffice(scene) {
     stage: { x: 8.75, z: -12.75, ry: -0.3, camera: [7.15, 1.85, -8.9], look: [7.2, 1.5, -13.7], audience: [6.3, 2.6, -7], watch: [7.35, 1.3, -13.7] },
     /** More places where only you sit. */
     extraSeats: [mySeat, { x: -8.45, z: 1.38, ry: Math.PI / 2, front: true, room: "mine" },
-      ...[-0.9, 0.2, 1.3].map((z) => ({ x: 12.95, z, ry: Math.PI / 2, up: 0.24, top: 0.81 })), { x: -0.95, z: -31.2, ry: Math.PI / 2 }, { x: 0.95, z: -31.2, ry: -Math.PI / 2 }, { x: -4.1, z: -10.95, ry: Math.PI }, { x: -4.1, z: -12.85, ry: 0 }, { x: -5.05, z: -11.9, ry: Math.PI / 2 }],
+      ...[-0.9, 0.2, 1.3].map((z) => ({ x: 12.95, z, ry: Math.PI / 2, up: 0.24, top: 0.81 })), { x: -0.95, z: -31.2, ry: Math.PI / 2 }, { x: 0.95, z: -31.2, ry: -Math.PI / 2 }, { x: -4.1, z: -10.95, ry: Math.PI }, { x: -4.1, z: -12.85, ry: 0 }, { x: -5.05, z: -11.9, ry: Math.PI / 2 }, ...stools],
     /** Every place for the team. Places without a chair are for standing. */
     seats: {
       desk: desks, meeting, mine, rest, study: [...study, ...nook],

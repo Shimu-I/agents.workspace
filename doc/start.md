@@ -9,7 +9,7 @@
 npm start
 ```
 
-3. Wait for the line `Open office at http://localhost:4310`.
+3. Wait for the line `Office open at http://localhost:4310`.
 4. Open **http://localhost:4310** in Chrome.
 5. Press **Meet your team**, or skip the introductions.
 
@@ -34,6 +34,31 @@ npm install
 
 On a Windows disk under Linux, use `npm install --no-bin-links`.
 
+## Get your reports by email
+
+When this is set up, "send that to me" and the daily news also arrive in your inbox. These steps are for Gmail.
+
+1. Open your Google account, go to **Security**, and turn on **2-Step Verification**. App passwords work only when it is on.
+2. Open https://myaccount.google.com/apppasswords and create an app password. Google shows 16 letters. Copy them.
+3. In the project folder, open the file `.env`. Its name starts with a dot, so your file manager may hide it. Press `Ctrl` + `H` to see it on Linux. If there is no `.env`, copy `.env.example` and name the copy `.env`.
+4. Fill in these lines:
+
+| Line | What to write |
+| --- | --- |
+| `SMTP_USER=` | Your Gmail address. The office sends from it |
+| `SMTP_PASS=` | The 16 letters, without spaces. Never your normal password |
+| `EMAIL_TO=` | The address that gets the PDFs. It can be the same one |
+
+5. Save the file. Stop the office with `Ctrl` + `C`, and type `npm start` again.
+6. Test it: go to someone with finished work and say "send that to me". Look in your spam folder too.
+
+Good to know:
+
+- Leave `SMTP_HOST` and `SMTP_PORT` as they are for Gmail. For another email provider, write the names from their help page.
+- On your laptop in the office, the page **Problems** shows "Email is not set up" until all lines are filled in.
+- The password stays in `.env` on your computer. This file is never uploaded to GitHub. Do not show it to anyone, and do not write the password in a chat.
+- To stop the emails, make `SMTP_PASS=` empty and start again. You can also delete the app password in your Google account.
+
 ## Does it fit my screen?
 
 Yes. The office always fills the browser window, on a laptop and on a big monitor.
@@ -57,4 +82,5 @@ Yes. The office always fills the browser window, on a laptop and on a big monito
 | "My AI model is not responding" | Start Ollama. Type `ollama serve` in a second terminal |
 | No voice | Press the sound button at the top. Some Linux computers need the program `speech-dispatcher` |
 | The microphone button does nothing | Use Chrome, and allow the microphone. Typing always works |
-| No email arrives | Fill in the email settings in `.env`, and start again |
+| No email arrives | Follow [the email steps](#get-your-reports-by-email). "Email failed" next to the work usually means that the app password is wrong |
+| I click a chair and do not sit | One click is enough. A blue ring shows the chair you are walking to. Wait two or three seconds. Chairs of your employees are not free |

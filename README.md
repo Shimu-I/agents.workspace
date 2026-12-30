@@ -84,7 +84,7 @@ Some things do use the internet:
 
 - News and paper searches send your search words to news and research websites.
 - Speaking with a microphone in Chrome sends the sound to Google, which turns it into text. Typing does not.
-- Email is off until you set it up.
+- Email is off until you set it up. [Here is how](doc/start.md#get-your-reports-by-email).
 - You can choose Claude as the AI model instead. Then the text it works on goes to Anthropic.
 
 ## Tech stack

@@ -154,3 +154,7 @@ Each problem is also a closed issue on GitHub.
 **36. The same unfinished job was listed twice**
 - Cause: when the app closes during a job, every step that was left counts as stopped. The problem list showed one line for each of these steps.
 - Fix: the list shows each job once, at the first step that stopped. "Try again" continues from there and does the later steps too.
+
+**37. I clicked a chair and did not sit down**
+- Cause: walking to a chair, pulling it back and sitting takes a few seconds. Every extra click in this time started the walk again, and a click just after sitting made me stand up. Seats more than 11 metres away ignored the click, and the four round stools were only decoration.
+- Fix: one click is enough, and extra clicks do nothing until I sit. A ring marks the chair I am walking to. Sitting down is faster, every seat in a room can be clicked from the door, and the stools are real seats. A test clicked every free seat, calmly and again and again.

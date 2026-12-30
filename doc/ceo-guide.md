@@ -104,4 +104,4 @@ You are the manager of this office. This page shows a normal day, every key, and
 
 ## Email
 
-A copy by email needs your own settings. Open the file `.env`, fill in `SMTP_USER`, `SMTP_PASS` and `EMAIL_TO`, and start the app again. For Gmail, use an *app password*, not your normal password. The file stays on your computer.
+A copy by email needs your own settings in the file `.env`. [Follow the steps in the start guide](start.md#get-your-reports-by-email).
