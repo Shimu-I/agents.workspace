@@ -81,7 +81,7 @@ function onFace(head, y, shapes) {
 const lock = (color, pos, len, wide, rot) => [sphere(1), color, pos, [wide, len, wide * 0.55], rot];
 
 /** A normal piece of a walk: not pulling a chair, reaching or sitting down. */
-export const plain = (q) => !q.act && !q.chair && q.ry === undefined && !q.pose;
+export const plain = (q) => !q.act && !q.chair && !q.keep && q.ry === undefined && !q.pose;
 export class Person {
   constructor(look, name) {
     const L = (this.look = looks[look] ?? looks[0]), F = L.female, hair = L.hair, top = L.blazer ?? L.top ?? shirt;
@@ -183,32 +183,36 @@ export class Person {
     });
     // Easy-to-click invisible body
     this.target = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 1.8, 8), new THREE.MeshBasicMaterial({ visible: false })); this.target.position.y = 0.9; this.root.add(this.target);
-    this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); this.tag.scale.set(0.68, 0.17, 1); this.root.add(this.tag);
+    this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); this.tag.scale.set(0.88, 0.3025, 1); this.root.add(this.tag);
     this.setTag(name, "");
     this.opened = 0; this.carry = this.reach = null; this.reading = false; this.pose = "stand"; this.mood = "neutral"; this.talking = false; this.path = []; this.t = Math.random() * 10; this.nextBlink = 2; this.lookAt = null;
   }
-  setTag(name, status) {
-    const key = `${name}|${status}`;
+  /** The name box: the colour shows the team, and a gold border shows the leader. */
+  setTag(name, status, { color = "#1c2b33", level = "", leader = false } = {}) {
+    const key = `${name}|${status}|${color}|${level}`;
     if (this.tagKey === key) return;
     this.tagKey = key;
-    const c = document.createElement("canvas"); c.width = 512; c.height = 128;
-    const g = c.getContext("2d"); g.fillStyle = "rgba(28,43,51,.82)"; g.beginPath(); g.roundRect(56, 8, 400, 112, 18); g.fill();
-    g.textAlign = "center"; g.fillStyle = "#fff"; g.font = "600 44px 'Noto Sans', sans-serif"; g.fillText(name, 256, status ? 56 : 80);
-    g.fillStyle = "#bfe0ec"; g.font = "30px 'Noto Sans', sans-serif"; g.fillText(status, 256, 100, 380);
+    const c = document.createElement("canvas"); c.width = 512; c.height = 176;
+    const g = c.getContext("2d"); g.fillStyle = color; g.beginPath(); g.roundRect(48, 12, 416, 152, 26); g.fill();
+    if (leader) { g.strokeStyle = "#ffc93c"; g.lineWidth = 13; g.stroke(); }
+    g.textAlign = "center"; g.fillStyle = "#fff"; g.font = "600 44px 'Noto Sans', sans-serif"; g.fillText(name, 256, level ? 60 : 82);
+    g.font = "600 31px 'Noto Sans', sans-serif"; if (level) { g.fillStyle = leader ? "#ffe08a" : "#fff"; g.fillText(level, 256, 102, 380); }
+    g.fillStyle = "#eef6f8"; g.font = "28px 'Noto Sans', sans-serif"; g.fillText(status, 256, level ? 143 : 124, 380);
     this.tag.material.map?.dispose(); this.tag.material.map = new THREE.CanvasTexture(c); this.tag.material.map.colorSpace = THREE.SRGBColorSpace; this.tag.material.needsUpdate = true;
   }
   /** Walk along points. A point with a direction, [x, z, ry], is reached sitting: sliding into or out of a chair. */
   walk(points, then) { this.path = points.map((q) => (Array.isArray(q) ? { x: q[0], z: q[1], ry: q[2] } : { ...q })); this.then = then; this.reach = null; this.pose = "walk"; }
   /** One moment of the current path: walk, slide with a chair, pull a chair, or do something on the spot. */
   follow(dt) {
-    const a = this.path[0], p = this.root.position, next = () => { this.path.shift(); if (!this.path.length) { const then = this.then; this.then = null; then?.(); } };
+    const a = this.path[0]; if (a.keep) a.keep.held = 2; // the chair stays where it was pulled
+    const p = this.root.position, next = () => { this.path.shift(); if (!this.path.length) { const then = this.then; this.then = null; then?.(); } };
     if (a.act) {
       if (a.t === undefined) { a.t = 0; a.start?.(); if (a.chair) a.from = a.chair.o; }
       a.t += dt; this.pose = a.pose ?? "stand"; if (a.ry !== undefined) this.face = a.ry;
       const k = Math.min(1, a.t / a.seconds);
       if (a.chair) { const e = Math.max(0, Math.min(1, (k - 0.28) / 0.72)), c = a.chair; c.held = 2; c.o = a.from + (a.to - a.from) * e * e * (3 - 2 * e); const b = c.o + 0.27; this.reach = new THREE.Vector3(c.x - Math.sin(c.ry) * b + (p.x - c.x) * 0.22, 1.1, c.z - Math.cos(c.ry) * b + (p.z - c.z) * 0.12); }
       else this.reach = a.reach ?? null;
-      a.each?.(k);
+      a.each?.(k, this);
       if (k >= 1) { this.reach = null; next(); }
       return;
     }
@@ -225,7 +229,7 @@ export class Person {
   update(dt) {
     this.t += dt;
     const t = this.t, p = this.root.position;
-    if (this.path.length) this.follow(dt);
+    this.knees = null; if (this.path.length) this.follow(dt);
     if (this.face !== undefined) { const diff = Math.atan2(Math.sin(this.face - this.root.rotation.y), Math.cos(this.face - this.root.rotation.y)); this.root.rotation.y += diff * Math.min(1, dt * 9); }
 
     // Target joint angles for the current pose, eased so movement stays soft.
@@ -235,6 +239,10 @@ export class Person {
     to(this.torso, "x", this.pose === "type" ? 0.07 : sit ? -0.04 : 0.015 + Math.sin(t * 1.5) * 0.008);
     const lounge = this.pose === "coffee"; // legs crossed on the sofa
     for (const l of this.legs) { const over = lounge && l.s > 0; to(l.upper, "z", over ? -0.36 : 0); to(l.upper, "x", over ? -1.74 : sit ? -1.5 : walk ? s * l.s * 0.46 : 0); to(l.lower, "x", over ? 1.3 : sit ? 1.5 : walk ? Math.max(0, -Math.cos(t * 7.2) * l.s) * 0.75 : 0); }
+    if (this.knees !== null) { // sitting down or standing up: the feet stay where they are
+      this.hips.position.y = 0.565 + 0.365 * (Math.cos(this.knees) - Math.cos(1.5)) / (1 - Math.cos(1.5)); this.torso.rotation.x = Math.sin((this.knees / 1.5) * Math.PI) * 0.38;
+      for (const l of this.legs) { l.upper.rotation.set(-this.knees, 0, 0); l.lower.rotation.x = this.knees; }
+    }
     this.moveArms(ease, sit, walk, s, to);
     let yaw = this.pose === "type" ? Math.sin(t * 0.9) * 0.05 : Math.sin(t * 0.5) * 0.07, nod = this.pose === "type" ? (this.typing().keys ? 0.3 : 0.06) + (this.typing().what === "type" ? Math.sin(t * 7.5) * 0.006 : 0) : this.carry === "book" && this.opened > 0.5 ? 0.34 : 0;
     if (this.lookAt && !walk) { const want = Math.atan2(this.lookAt.x - p.x, this.lookAt.z - p.z) - this.root.rotation.y; yaw = Math.max(-1.15, Math.min(1.15, Math.atan2(Math.sin(want), Math.cos(want)))); nod = sit ? -0.12 : 0; }
@@ -253,7 +261,7 @@ export class Person {
     if (this.heart.visible) { const k = 1 - (this.joy - 2) / 4; this.heart.position.set(0.2 + Math.sin(t * 2.4) * 0.03, this.hips.position.y + 0.72 + k * 0.32, 0.05); this.heart.rotation.y = this.lookAt ? Math.atan2(this.lookAt.x - p.x, this.lookAt.z - p.z) - this.root.rotation.y : 0; this.heart.material.opacity = Math.min(1, (1 - k) * 3); }
     if (t > this.nextBlink) this.nextBlink = t + 2 + Math.random() * 3.5;
     this.lids.visible = this.nextBlink - t < 0.12;
-    this.tag.position.y = this.hips.position.y + 1.05;
+    this.tag.position.y = this.hips.position.y + 1.12;
   }
   /** What someone at a computer does now: type, stop to read, or use the mouse. Everybody has their own rhythm. */
   typing() { const p = (this.t * 0.9 + (this.beat ??= Math.random() * 40)) % 21; return { what: p < 7 || (p > 8.3 && p < 14) || p > 17.5 ? "type" : p > 14.3 && p < 17 ? "mouse" : "read", keys: p > 4 && p < 4.9 }; }

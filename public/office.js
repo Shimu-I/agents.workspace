@@ -138,6 +138,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     lensK += ((lens ? 1 : 0) - lensK) * Math.min(1, dt * 5); if (lensK > 0.004) { const k = lensK * lensK * (3 - 2 * lensK); camera.position.lerp(lensAt, k); camera.quaternion.slerp(lensTurn, k); } else lensK = 0;
     me.root.visible = far > 0 && !(lens && seat);
   }
+  let fastWalk = false; addEventListener("keydown", (e) => { if (e.key === "Shift") fastWalk = true; }); addEventListener("keyup", (e) => { if (e.key === "Shift") fastWalk = false; }); addEventListener("blur", () => { fastWalk = false; });
   const keys = new Set(), view = { yaw: 0, pitch: -0.02 };
   const moves = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", KeyD: "r", ArrowLeft: "tl", ArrowRight: "tr", KeyQ: "al", KeyR: "ar" };
   const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.querySelector("dialog[open]");
@@ -175,8 +176,10 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   }
   canvas.addEventListener("pointermove", (e) => { mouse = aim(e); });
   canvas.addEventListener("pointerleave", () => { mouse = null; });
-  canvas.addEventListener("dblclick", (e) => {
-    mouse = aim(e);
+  canvas.addEventListener("dblclick", (e) => { mouse = aim(e); toArrow(); });
+  /** Walk to the arrow on the floor. */
+  function toArrow() {
+    mouse ??= new THREE.Vector2(0, -0.35);
     if (performance.now() - used < 600) return; // the first click already did something
     const to = floorPoint(), hit = hitAt(mouse);
     clearTimeout(waiting);
@@ -190,7 +193,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     turn = 0;
     yaw = view.yaw + Math.atan2(Math.sin(to.yaw - view.yaw), Math.cos(to.yaw - view.yaw)); pitch = -0.06;
     mouse = new THREE.Vector2(0, -0.35); // the view turns, so the arrow now points straight ahead
-  });
+  }
   /** What is under the mouse: a person, a screen, a chair, the presentation screen or your laptop. */
   function hitAt(point) {
     ray.setFromCamera(point, camera);
@@ -213,6 +216,10 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     // A click anywhere on a sofa or chair counts, also between two seats. Nothing behind it is clicked by accident.
     const at = (h) => { const q = ray.ray.direction.y < -0.02 ? (camera.position.y - h) / -ray.ray.direction.y : 99; return { q, x: camera.position.x + ray.ray.direction.x * q, z: camera.position.z + ray.ray.direction.z * q }; };
     const spot = at(0.5), pc = ray.intersectObject(office.laptop, false)[0], soft = !pc && spot.q < 11 && spot.q < (hit?.distance ?? 99) ? seats.map((x) => ({ x, d: Math.hypot(x.c.x - spot.x, x.c.z - spot.z) })).filter((s) => s.d < 0.62).sort((a, b) => a.d - b.d)[0]?.x : null;
+    // While you sit, your own chair and your own body mean: stand up.
+    if (seat && !onStage && !pc && !(hit && hit.object !== seat.target && hit.distance < camera.position.distanceTo(me.root.position) - 0.4)) {
+      const q = new THREE.Vector3(seat.c.x, 0.62, seat.c.z); if ((me.root.visible && ray.ray.distanceToPoint(q) < 0.42) || Math.hypot(spot.x - q.x, spot.z - q.z) < 0.4) return { own: true };
+    }
     if (soft && clear(camera.position.x, camera.position.z, spot.x, spot.z)) return { chair: soft };
     if (pc && pc.distance < 11 && clear(camera.position.x, camera.position.z, pc.point.x, pc.point.z)) return { laptop: true };
     if (!hit || hit.distance > 11) return null;
@@ -229,9 +236,10 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     if (!hit) return;
     if (hit.shelf) { used = performance.now(); return hit.book ? takeBook(hit.book, office.myShelves.indexOf(hit.shelf)) : onAddBook(hit.shelf.section); }
     if (hit.door) { used = performance.now(); return useDoor(hit.door, hit.leave); }
+    if (hit.own) { used = performance.now(); sit(); return; } // your own chair: stand up
     const { person, owner, chair } = hit;
     clearTimeout(waiting);
-    if (person) { waiting = setTimeout(() => onPerson(person.agent.id), hit.head ? 300 : 0); return; }
+    if (person) { waiting = setTimeout(() => onPerson(person.agent.id, hit.head), hit.head ? 300 : 0); return; }
     used = performance.now();
     if (owner) toScreen(owner);
     else if (hit.laptop) toLaptop();
@@ -250,7 +258,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   function lookUnderMouse() {
     if (++tick % 5) return;
     hover = mouse && !drag && !act && !goal && !lens && !me.walking ? hitAt(mouse) : null;
-    const key = !hover ? "" : hover.door ? (hover.leave ? "leave" : `enter:${hover.door.name}`) : hover.shelf ? (hover.book ? `book:${hover.book.title}` : "addbook") : hover.head ? "head" : hover.person ? "talk" : hover.owner ? "computer" : hover.laptop ? "laptop" : hover.library ? "library" : hover.team ? "team" : hover.board ? (onStage || watching ? "" : "present") : onStage ? "" : "sit";
+    const key = !hover ? "" : hover.own ? "up" : hover.door ? (hover.leave ? "leave" : `enter:${hover.door.name}`) : hover.shelf ? (hover.book ? `book:${hover.book.title}` : "addbook") : hover.head ? "head" : hover.person ? "talk" : hover.owner ? "computer" : hover.laptop ? "laptop" : hover.library ? "library" : hover.team ? "team" : hover.board ? (onStage || watching ? "" : "present") : onStage ? "" : "sit";
     ring.visible = key === "sit"; if (ring.visible) ring.position.set(hover.chair.c.x, 0.035, hover.chair.c.z);
     if (key !== hoverKey) { hoverKey = key; canvas.style.cursor = key ? "pointer" : ""; onHover(key); }
   }
@@ -362,12 +370,12 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   const upright = (s) => s.body.walking || ["stand", "walk"].includes(s.body.pose);
   /** Walking manners. You always go first. Two people never walk through each other: one waits, and the other walks around. */
   function manners(dt, going) {
-    const mine = { body: me, rank: -1, at: me.walking ? me.root.position : you, me: true, go: going }, all = [mine, ...[...people.values()].filter((s) => upright(s) && s.agent.id !== act?.id).map((s) => ({ s, body: s.body, rank: s.order, at: s.body.root.position }))];
+    const mine = { body: me, rank: -1, at: me.walking ? me.root.position : you, me: true, go: going }, all = [mine, ...[...people.values()].filter((s) => upright(s) && s.agent.id !== act?.id).map((s) => ({ s, body: s.body, rank: s.order, at: s.body.root.position }))], pulled = office.moving.filter((c) => c.o > 0.12).map((c) => ({ body: {}, rank: 99, at: { x: c.x - Math.sin(c.ry) * c.o, z: c.z - Math.cos(c.ry) * c.o } }));
     for (const w of all) { const q = w.body.path[0]; w.walks = Boolean(q && plain(q)); if (w.walks) { const dx = q.x - w.at.x, dz = q.z - w.at.z, d = Math.hypot(dx, dz) || 1; w.go = [dx / d, dz / d]; } }
     for (const w of all) {
       if (!w.walks) { w.body.hold = false; w.body.waited = 0; continue; }
       let hold = false, around = false, from = null;
-      for (const o of all) {
+      for (const o of [...all, ...pulled]) {
         if (o === w) continue;
         const dx = o.at.x - w.at.x, dz = o.at.z - w.at.z, d = Math.hypot(dx, dz), near = o.me ? 1.5 : 1.25; if (d > near) continue;
         const ahead = dx * w.go[0] + dz * w.go[1], aside = Math.abs(dx * w.go[1] - dz * w.go[0]), towards = o.go ? -(dx * o.go[0] + dz * o.go[1]) : 0;
@@ -378,7 +386,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
       }
       const b = w.body; b.waited = hold ? (b.waited ?? 0) + dt : Math.max(0, (b.waited ?? 0) - dt * 2); b.hold = hold;
       if (from && clock > (b.thought ?? 0) && (around || b.waited > 0.9)) {
-        b.thought = clock + 0.45; const still = all.filter((o) => o !== w && Math.hypot(o.at.x - w.at.x, o.at.z - w.at.z) < 5 && !(o.go && !o.body.hold && (o.me || o.walks)));
+        b.thought = clock + 0.45; const still = [...all, ...pulled].filter((o) => o !== w && Math.hypot(o.at.x - w.at.x, o.at.z - w.at.z) < 5 && !(o.go && !o.body.hold && (o.me || o.walks)));
         if (around && replan(b, w.at, still)) b.hold = false; else if (!w.me && b.waited > 0.9 && (from.me || from.body.hold || from.rank < w.rank)) stepAside(b, w.at, from);
         return; // one new route per frame keeps everything smooth
       }
@@ -414,7 +422,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
   };
   /** Two half circles in the entrance hall, facing you, for the introductions. */
   const lines = (i) => { const back = i % 2, n = Math.floor(i / 2), side = n % 2 ? 1 : -1, a = side * Math.ceil(n / 2) * 0.36 + (back ? 0.18 : 0), R = back ? 4.3 : 3.3; return { x: Math.sin(a) * R, z: 13.4 - Math.cos(a) * R, ry: -a }; };
-  let intro = false, routed = false;
+  let intro = false, routed = false, guest = null; // guest: the person you talk to alone in the meeting room
   /** What people do in the break that you set. They leave one after another, and change now and then. */
   const breakTime = (s) => {
     const now = s.place[0];
@@ -434,6 +442,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     if (intro) return ["line", s.order];
     if (s.agent.id === "pa") return ["pa", 0];
     if (data.meeting && (!s.agent.room || presenter === s.agent.id)) return presenter === s.agent.id ? ["stage", 0] : pickSeat(s, "meeting", s.order);
+    if (guest === s.agent.id) return pickSeat(s, "meeting", 0);
     if (called.has(s.agent.id)) return pickSeat(s, "mine", 0);
     const trip = data.visits?.[s.agent.id]; // their task needs one of your books, so they fetch it first
     if (trip && s.trip !== trip.at) { s.trip = trip.at; s.tripEnd = clock + 24; s.rush = true; }
@@ -478,10 +487,10 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
         people.set(agent.id, s); scene.add(s.body.root); settle(s); s.body.root.rotation.y = s.body.face;
       }
       s.agent = agent; s.order = order;
-      if (agent.id === "pa") { s.body.setTag(agent.name, "Your assistant"); const key = JSON.stringify(agent.screen); if (s.screenKey !== key) { s.screenKey = key; paintHelp(agent.screen ?? {}); } return; }
+      if (agent.id === "pa") { s.body.setTag(agent.name, "", { color: "#13707c", level: "Your assistant" }); const key = JSON.stringify(agent.screen); if (s.screenKey !== key) { s.screenKey = key; paintHelp(agent.screen ?? {}); } return; }
       const info = screenFor(agent.id);
       s.worried = info.worried; s.busy = info.live; if (info.live) s.lastWork = clock;
-      s.body.setTag(agent.name, info.live && data.visits?.[agent.id] ? "Using your library" : info.live ? "Working" : s.place[0] === "stage" ? "Presenting" : data.meeting ? "In the meeting" : s.place[0] === "mine" ? "In your office" : s.place[0] === "read" || s.place[0] === "study" ? "Reading" : s.place[0] === "rest" || s.place[0] === "brew" ? "Coffee break" : agent.title ?? agent.role[0].toUpperCase() + agent.role.slice(1));
+      s.body.setTag(agent.name, info.live && data.visits?.[agent.id] ? "Using your library" : info.live ? "Working" : s.place[0] === "stage" ? "Presenting" : data.meeting ? "In the meeting" : s.place[0] === "mine" ? "In your office" : s.place[0] === "read" || s.place[0] === "study" ? "Reading" : s.place[0] === "rest" || s.place[0] === "brew" ? "Coffee break" : agent.title ?? agent.role[0].toUpperCase() + agent.role.slice(1), agent);
       const key = JSON.stringify([agent.name, info]);
       if (s.screenKey !== key) {
         s.screenKey = key;
@@ -570,7 +579,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     if (spot) { arrow.position.x = spot.x; arrow.position.z = spot.z; arrow.rotation.y = spot.yaw; }
     if (seat) { const e = Math.min(1, dt * 5); p.x += (seat.c.x - p.x) * e; p.z += (seat.c.z - p.z) * e; }
     if ((f || r) && !onStage && !act) {
-      const v = (2.9 * dt) / Math.hypot(f, r); step(p, (-Math.sin(yaw) * f + Math.cos(yaw) * r) * v, (-Math.cos(yaw) * f - Math.sin(yaw) * r) * v);
+      const v = ((fastWalk ? 4.6 : 2.9) * dt) / Math.hypot(f, r); step(p, (-Math.sin(yaw) * f + Math.cos(yaw) * r) * v, (-Math.cos(yaw) * f - Math.sin(yaw) * r) * v);
     }
     { const mx = p.x - sx, mz = p.z - sz, far = Math.hypot(mx, mz); manners(dt, far > 0.002 ? [mx / far, mz / far] : null); }
     moveYou(dt, p.x - sx, p.z - sz);
@@ -619,6 +628,7 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     },
     select(id) { selected = id; },
     thinking(id) { pondering = id; },
+    toArrow, nearDoor() { const inside = office.doors.find((d) => d.room === roomNow); const d = inside ?? [...office.doors].sort((a, b) => Math.hypot(a.out[0] - you.x, a.out[1] - you.z) - Math.hypot(b.out[0] - you.x, b.out[1] - you.z))[0]; if (d) useDoor(d); },
     sit, get sitting() { return Boolean(seat || (me.walking && me.path.some((q) => q.act === "pull" && q.to))); }, greet, takeBook, closeBook, toLaptop, probe: (x, y) => { const h = hitAt(new THREE.Vector2(x, y)); return h && Object.fromEntries(Object.entries(h).map(([k, v]) => [k, v?.agent?.name ?? v?.key ?? v?.name ?? Boolean(v)])); }, useDoor: (room) => useDoor(office.doors.find((d) => d.room === room)),
     /** Everyone stands in the entrance hall, facing you. */
     gather() { intro = true; called.clear(); for (const s of people.values()) { s.body.path = []; s.body.carry = s.body.reach = null; s.place = ["line", s.order]; settle(s); s.body.root.rotation.y = s.body.face; } this.goTo("entrance"); you.set(-0.5, 1.62, 13.5); eye.set(1.7, 2, 15); eyeTo.set(-0.3, 1.2, 10); },
@@ -633,6 +643,19 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
     },
     /** Ask someone to come to your office, or let them go again. */
     call(id, on) { if (on) called.add(id); else called.delete(id); },
+    /** You and this person both walk to the meeting room and sit down, face to face. True when you are both there. */
+    async meet(id) {
+      const s = people.get(id); if (!s || act || onStage) return false;
+      called.delete(id); selected = null; guest = id; lens = null; goal = null; const until = clock + 60, there = () => s.place[0] === "meeting" && !s.body.walking;
+      while (s.place[0] !== "meeting" && guest === id && clock < until) await new Promise((ok) => setTimeout(ok, 150));
+      if (guest !== id || s.place[0] !== "meeting") return false;
+      const t = office.seats.meeting[s.place[1]], face = (c) => Math.cos(Math.atan2(t.x - c.x, t.z - c.z) - c.ry), mine = chairs.filter((x) => x.room === "meeting" && x.key !== `meeting ${s.place[1]}` && !takenBy(x.key)).sort((a, b) => face(b.c) - face(a.c) || Math.hypot(a.c.x - t.x, a.c.z - t.z) - Math.hypot(b.c.x - t.x, b.c.z - t.z))[0];
+      if (mine && seat?.key !== mine.key) { stand(); let sat = false; me.speed = 2; take(mine, () => { sat = true; }, true); while (!sat && guest === id && clock < until) await new Promise((ok) => setTimeout(ok, 150)); }
+      while (!there() && guest === id && clock < until) { if (!seat) guest = null; await new Promise((ok) => setTimeout(ok, 150)); } // you stood up and left: they go back to work
+      return guest === id;
+    },
+    isGuest: (id) => guest === id,
+    endMeet(id) { if (guest === id) guest = null; },
     guestSeats: office.seats.mine.length,
     isCalled: (id) => called.has(id),
     isHere: (id) => people.get(id)?.place[0] === "mine" && !people.get(id).body.walking,
@@ -667,6 +690,14 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
       const bad = [], spots = Object.entries(office.seats).flatMap(([room, l]) => l.map((c, i) => { const e = sitDown(c)[0]; return { n: `${room} ${i}`, p: Array.isArray(e) ? e : [e.x, e.z] }; })), hubs = [[0, 5], [0, -20], ...spots.filter((_, i) => i % 5 === 0).map((s) => s.p)];
       for (const s of spots) for (const h of hubs) for (const [a, b] of [[s.p, h], [h, s.p]]) { let from = a; for (const q of route(a, b)) { const n = Math.ceil(Math.hypot(q[0] - from[0], q[1] - from[1]) / 0.08); for (let i = 1; i < n; i++) { const x = from[0] + ((q[0] - from[0]) * i) / n, z = from[1] + ((q[1] - from[1]) * i) / n; if (office.colliders.some((c) => x > c.x1 && x < c.x2 && z > c.z1 && z < c.z2)) { bad.push(`${s.n}: ${a === s.p ? "from" : "to"} at ${x.toFixed(1)},${z.toFixed(1)}`); break; } } from = q; } }
       return [...new Set(bad)];
+    },
+    /** For tests: how deep the legs and feet of people who use a chair are inside its seat, arms or wheels, in cm. */
+    clash() {
+      const out = {}, v = new THREE.Vector3(), boxes = (tub) => tub ? [[0, 0.42, 0.02, 0.24, 0.05, 0.24], [0, 0.57, -0.25, 0.2, 0.15, 0.03]] : [[0, 0.45, 0.02, 0.25, 0.045, 0.24], [0.29, 0.6, 0.02, 0.03, 0.08, 0.13], [-0.29, 0.6, 0.02, 0.03, 0.08, 0.13], [0, 0.86, -0.27, 0.225, 0.3, 0.04]];
+      for (const [n, b] of [["You", me], ...[...people.values()].map((s) => [s.agent.name, s.body])]) { if (!b.root.visible || (b.pose !== "stand" && b.pose !== "walk" && b.knees === null)) continue; b.root.updateMatrixWorld(true);
+        for (const c of office.moving) { if (Math.hypot(c.x - b.root.position.x, c.z - b.root.position.z) > 1.3) continue; const cx = c.x - Math.sin(c.ry) * c.o, cz = c.z - Math.cos(c.ry) * c.o, si = Math.sin(c.ry), co = Math.cos(c.ry);
+          b.hips.traverse((m) => { const g = m.geometry?.attributes?.position; if (!g || m.isSprite || m === b.tag) return; for (let i = 0; i < g.count; i += 3) { v.fromBufferAttribute(g, i).applyMatrix4(m.matrixWorld); const dx = v.x - cx, dz = v.z - cz, x = dx * co - dz * si, z = dx * si + dz * co; for (const [bx, by, bz, w, h, d] of boxes(c.kind === "tub")) { const deep = Math.min(w - Math.abs(x - bx), h - Math.abs(v.y - by), d - Math.abs(z - bz)) * 100; if (deep > (out[n]?.[0] ?? 1.5)) out[n] = [+deep.toFixed(1), c.kind, +c.o.toFixed(2), b.path[0]?.act ?? (b.path[0]?.keep ? "step" : b.knees !== null || b.path[0]?.chair ? "sit" : b.walking ? "walk" : "still"), +by]; } } }); } }
+      return out;
     },
     /** For tests: the closest two people who are on their feet, and anyone inside a wall or table. */
     crowd() { const up = [{ n: "You", p: me.root.position, on: !seat && !me.walking }, ...[...people.values()].filter((s) => upright(s) && (!s.body.path[0] || plain(s.body.path[0]))).map((s) => ({ n: s.agent.name, p: s.body.root.position, on: s.body.walking }))]; let min = [9]; up.forEach((a, i) => up.slice(i + 1).forEach((b) => { const d = Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z); if (d < min[0]) min = [+d.toFixed(2), a.n, b.n]; })); return { min, inside: up.filter((a) => a.on && office.colliders.some((c) => a.p.x > c.x1 && a.p.x < c.x2 && a.p.z > c.z1 && a.p.z < c.z2)).map((a) => a.n), held: [...people.values()].filter((s) => s.body.hold).map((s) => s.agent.name) }; },

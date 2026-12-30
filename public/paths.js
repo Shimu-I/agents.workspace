@@ -59,18 +59,27 @@ export function createPaths(office) {
 
 /** A point beside a chair: "side" to its left or right, "back" behind the seat. */
 export const beside = (c, side, back) => [c.x + Math.cos(c.ry) * side - Math.sin(c.ry) * back, c.z - Math.sin(c.ry) * side - Math.cos(c.ry) * back];
-/** Hold the chair, pull it back, step in, sit down, and move closer to the table. */
+// The chair is pulled far enough to stand in front of it, and it stays there ("keep") until someone sits or pushes it back.
+const THIGH = 0.41, pulled = (c) => (c.kind === "tub" ? 0.62 : 0.74);
+const spotAt = (c, side, back, more) => { const [x, z] = beside(c, side, back); return { x, z, keep: c.chair, ...more }; };
+/** Bend the knees with both feet in one place: the hips go back and down together. Backwards for standing up. */
+function lower(c, back, up, seconds) {
+  return { act: "bend", keep: c.chair, seconds, ry: c.ry, each(k, body) {
+    const e = k * k * (3 - 2 * k), bend = (up ? 1 - e : e) * 1.5, [x, z] = beside(c, 0, back - THIGH + (THIGH * Math.sin(bend)) / Math.sin(1.5));
+    body.root.position.x = x; body.root.position.z = z; body.knees = bend; if (bend > 0.9) body.pose = "sit";
+  } };
+}
+/** Hold the chair, pull it back, step in front of it, turn, sit down, and move closer to the table. */
 export function sitDown(c, quick) {
-  const s = c.hand ?? 1, back = c.kind === "tub" ? 0.5 : 0.6;
   if (!c.chair) return c.front || c.side ? [c.side, [c.x, c.z, c.ry]] : [[c.x, c.z]];
-  const [hx, hz] = beside(c, 0.62 * s, 0.42), look = c.ry - (s * Math.PI) / 2;
-  return [[hx, hz], { act: "pull", chair: c.chair, to: back, seconds: quick ? 0.7 : 1.15, ry: look }, beside(c, 0.55 * s, 0.2), { x: beside(c, 0, 0.16)[0], z: beside(c, 0, 0.16)[1], ry: c.ry, pose: "walk", speed: 1.1 },
-    { x: beside(c, 0, back)[0], z: beside(c, 0, back)[1], ry: c.ry, speed: 0.75 }, { x: c.x, z: c.z, ry: c.ry, chair: c.chair, speed: quick ? 0.9 : 0.55 }];
+  const s = c.hand ?? 1, back = pulled(c), front = back - THIGH;
+  return [beside(c, 0.64 * s, 0.6), { act: "pull", chair: c.chair, to: back, seconds: quick ? 0.7 : 1.15, ry: c.ry - (s * Math.PI) / 2 }, spotAt(c, 0.64 * s, front, { speed: 1.2 }), spotAt(c, 0, front, { speed: 1.1 }),
+    { act: "turn", keep: c.chair, seconds: quick ? 0.25 : 0.35, ry: c.ry }, lower(c, back, false, quick ? 0.55 : 0.8), { x: c.x, z: c.z, ry: c.ry, chair: c.chair, speed: quick ? 0.9 : 0.55 }];
 }
 /** The same in reverse: slide back, stand up, step out, and push the chair in. */
 export function standUp(c, quick) {
-  const s = c.hand ?? 1, back = c.kind === "tub" ? 0.5 : 0.6;
   if (!c.chair) return c.side ? [[...c.side, c.ry]] : [];
-  const step = beside(c, 0, 0.16), end = beside(c, 0, back);
-  return [{ x: end[0], z: end[1], ry: c.ry, chair: c.chair, speed: 0.85 }, { x: step[0], z: step[1], ry: c.ry, pose: "walk", speed: 1 }, beside(c, 0.55 * s, 0.2), beside(c, 0.62 * s, 0.42), { act: "pull", chair: c.chair, to: 0, seconds: quick ? 0.6 : 1, ry: c.ry - (s * Math.PI) / 2 }];
+  const s = c.hand ?? 1, back = pulled(c), front = back - THIGH, end = beside(c, 0, back);
+  return [{ x: end[0], z: end[1], ry: c.ry, chair: c.chair, speed: 0.85 }, lower(c, back, true, quick ? 0.5 : 0.7), spotAt(c, 0.64 * s, front, { speed: 1.1 }), spotAt(c, 0.64 * s, 0.6, { speed: 1.2 }),
+    { act: "pull", chair: c.chair, to: 0, seconds: quick ? 0.55 : 0.9, ry: c.ry - (s * Math.PI) / 2 }];
 }
