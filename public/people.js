@@ -1,7 +1,7 @@
 // The office employees: human bodies built from simple shapes, with joints that
 // walk, sit, type, listen and talk.
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
 const sphere = (r) => new THREE.SphereGeometry(r, 18, 14);
@@ -11,7 +11,7 @@ const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 /** Merge colored shapes into one mesh, so each body part is a single draw call. */
 function part(shapes) {
   const list = shapes.map(([geo, color, pos = [0, 0, 0], scale = [1, 1, 1], rot = [0, 0, 0]]) => {
-    const g = geo.toNonIndexed(), c = new THREE.Color(color), n = g.attributes.position.count, colors = new Float32Array(n * 3);
+    const g = geo.index ? geo.clone() : mergeVertices(geo), c = new THREE.Color(color), n = g.attributes.position.count, colors = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
     g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     g.deleteAttribute("uv");
@@ -80,6 +80,8 @@ function onFace(head, y, shapes) {
 /** One soft lock of hair. */
 const lock = (color, pos, len, wide, rot) => [sphere(1), color, pos, [wide, len, wide * 0.55], rot];
 
+/** A normal piece of a walk: not pulling a chair, reaching or sitting down. */
+export const plain = (q) => !q.act && !q.chair && q.ry === undefined && !q.pose;
 export class Person {
   constructor(look, name) {
     const L = (this.look = looks[look] ?? looks[0]), F = L.female, hair = L.hair, top = L.blazer ?? L.top ?? shirt;
@@ -161,8 +163,8 @@ export class Person {
       const lower = joint(upper, 0, -0.255, 0, part(fore));
       // The wrist and the knuckles bend, so a hand can rest on a table or hold a cup. The palm faces the body.
       const hand = joint(lower, 0, -0.2, 0, part([[sphere(0.034), L.skin, [0, -0.034, 0.002], [0.6, 1.05, 0.95]], [capsule(0.0115, 0.026), L.skin, [-s * 0.006, -0.03, 0.033], [1, 1, 1], [0.55, 0, 0]]]));
-      const fingers = joint(hand, 0, -0.06, 0, part([-1.5, -0.5, 0.5, 1.5].flatMap((f) => { const l = 0.024 - Math.abs(f - 0.5) * 0.003; return [[capsule(0.0086, l), L.skin, [0, -0.014, f * 0.0155]], [capsule(0.008, l - 0.004), L.skin, [-s * 0.0085, -0.014 - l * 1.25, f * 0.0152], [1, 1, 1], [0, 0, -s * 0.5]]]; })));
-      return { s, upper, lower, hand, fingers };
+      const [fingers, others] = [[-1.5, 0.5], [-0.5, 1.5]].map((set) => joint(hand, 0, -0.06, 0, part(set.flatMap((f) => { const l = 0.024 - Math.abs(f - 0.5) * 0.003; return [[capsule(0.0086, l), L.skin, [0, -0.014, f * 0.0155]], [capsule(0.008, l - 0.004), L.skin, [-s * 0.0085, -0.014 - l * 1.25, f * 0.0152], [1, 1, 1], [0, 0, -s * 0.5]]]; })))); // two sets, so they can press keys in turn
+      return { s, upper, lower, hand, fingers, others };
     });
     this.cup = part([[new THREE.CylinderGeometry(0.036, 0.027, 0.105, 18), "#f3efe8"], [new THREE.CylinderGeometry(0.0355, 0.0305, 0.05, 18), "#c9a67d", [0, 0, 0], [1.02, 1, 1.02]], [new THREE.CylinderGeometry(0.034, 0.038, 0.016, 18), dark, [0, 0.058, 0]]]);
     this.cup.position.set(-0.052, -0.045, 0.008); this.cup.rotation.x = Math.PI / 2; this.arms[1].hand.add(this.cup);
@@ -210,6 +212,7 @@ export class Person {
       if (k >= 1) { this.reach = null; next(); }
       return;
     }
+    if (this.hold && plain(a)) { this.pose = "stand"; return; } // someone else goes first
     const dx = a.x - p.x, dz = a.z - p.z, d = Math.hypot(dx, dz), step = (a.speed ?? (a.ry === undefined ? this.speed ?? 1.45 : 1.15)) * dt;
     this.pose = a.pose ?? (a.ry === undefined ? "walk" : "sit");
     if (d <= step) { p.x = a.x; p.z = a.z; } else { p.x += (dx / d) * step; p.z += (dz / d) * step; }
@@ -233,7 +236,7 @@ export class Person {
     const lounge = this.pose === "coffee"; // legs crossed on the sofa
     for (const l of this.legs) { const over = lounge && l.s > 0; to(l.upper, "z", over ? -0.36 : 0); to(l.upper, "x", over ? -1.74 : sit ? -1.5 : walk ? s * l.s * 0.46 : 0); to(l.lower, "x", over ? 1.3 : sit ? 1.5 : walk ? Math.max(0, -Math.cos(t * 7.2) * l.s) * 0.75 : 0); }
     this.moveArms(ease, sit, walk, s, to);
-    let yaw = Math.sin(t * 0.5) * 0.07, nod = this.pose === "type" ? 0.1 : this.carry === "book" && this.opened > 0.5 ? 0.34 : 0;
+    let yaw = this.pose === "type" ? Math.sin(t * 0.9) * 0.05 : Math.sin(t * 0.5) * 0.07, nod = this.pose === "type" ? (this.typing().keys ? 0.3 : 0.06) + (this.typing().what === "type" ? Math.sin(t * 7.5) * 0.006 : 0) : this.carry === "book" && this.opened > 0.5 ? 0.34 : 0;
     if (this.lookAt && !walk) { const want = Math.atan2(this.lookAt.x - p.x, this.lookAt.z - p.z) - this.root.rotation.y; yaw = Math.max(-1.15, Math.min(1.15, Math.atan2(Math.sin(want), Math.cos(want)))); nod = sit ? -0.12 : 0; }
     if (this.talking) nod += Math.sin(t * 4) * 0.035;
     to(this.head, "y", yaw); to(this.head, "x", nod);
@@ -252,13 +255,15 @@ export class Person {
     this.lids.visible = this.nextBlink - t < 0.12;
     this.tag.position.y = this.hips.position.y + 1.05;
   }
+  /** What someone at a computer does now: type, stop to read, or use the mouse. Everybody has their own rhythm. */
+  typing() { const p = (this.t * 0.9 + (this.beat ??= Math.random() * 40)) % 21; return { what: p < 7 || (p > 8.3 && p < 14) || p > 17.5 ? "type" : p > 14.3 && p < 17 ? "mouse" : "read", keys: p > 4 && p < 4.9 }; }
   /** Decide where each hand is. Hands always rest on something real, or move while talking. */
   moveArms(ease, sit, walk, stride, to) {
     const t = this.t, y = this.hips.position.y + 0.453, V = (a, b, c) => new THREE.Vector3(a, b, c), pose = this.pose, table = sit && this.top;
     // Talking: a new gesture every two seconds or so, with a small beat on the words.
     const turn = Math.floor(t / 2.3), gesture = [0, 1, 2, 1, 3, 0, 2][turn % 7], lead = turn % 2 ? 1 : -1, beat = Math.sin(t * 5.2) * 0.016, low = table ? this.top + 0.07 : 0;
     for (const a of this.arms) {
-      const s = a.s, spot = (x, h, z, f, n, curl) => this.place(a, V(s * x, h, z), V(...f), V(...n), curl, ease);
+      const s = a.s, spot = (x, h, z, f, n, curl, quick = 1) => this.place(a, V(s * x, h, z), V(...f), V(...n), curl, Math.min(1, ease * quick));
       const rest = () => table ? spot(0.14, this.top + 0.026, 0.3, [-s * 0.55, 0, 0.83], [0, -1, 0], 0.12) : spot(0.1, 0.632, 0.2, [-s * 0.25, -0.04, 0.97], [0, -1, 0], 0.1);
       if (this.reach && s < 0) { this.reachTo(a, ease); continue; }
       if (this.carry === "book") { const k = this.opened, h = this.book.position; spot(0.04 + k * 0.098, h.y - 0.05, h.z + 0.012 + k * 0.012, [-s * 0.3, 0.72, 0.5], [-s * 0.55, 0.45, -0.6], 0.5); continue; }
@@ -266,7 +271,13 @@ export class Person {
       if (this.handUp && s > 0 && !walk && !this.talking) { to(a.upper, "x", -2.75); to(a.upper, "y", 0); to(a.upper, "z", 0.1); to(a.lower, "x", -0.2); to(a.lower, "z", 0); this.relax(a, ease, 0); continue; }
       if (this.joy > 0 && !walk && !this.talking) { spot(0.045, y - 0.09, s > 0 ? 0.165 : 0.14, [-s * 0.8, 0.55, 0.05], [0, 0, -1], 0.15); continue; } // hands to the heart
       if (walk) { to(a.upper, "x", -stride * s * 0.42); to(a.upper, "y", 0); to(a.upper, "z", s * 0.07); to(a.lower, "x", -0.35); to(a.lower, "z", 0); this.relax(a, ease, 0.45); continue; }
-      if (pose === "type") { spot(0.085, (this.top ?? 0.765) + 0.045 + Math.max(0, Math.sin(t * 13 + s * 1.9)) * 0.008, 0.4, [-s * 0.1, -0.12, 0.98], [0, -1, 0], 0.4 + Math.sin(t * 17 + s) * 0.12); continue; }
+      if (pose === "type") { // each hand hops between keys and presses them with different fingers
+        const w = this.typing(), desk = this.top ?? 0.765;
+        if (w.what === "mouse" && s < 0) { spot(0.3 + Math.sin(t * 1.7) * 0.016, desk + 0.05, 0.43 + Math.sin(t * 2.3) * 0.014, [0.05, -0.1, 0.99], [0, -1, 0], [0.3, 0.3 + (Math.sin(t * 5) > 0.93 ? 0.3 : 0)]); continue; }
+        const beat = t * 7.5 + (s > 0 ? 0.5 : 0), key = Math.floor(beat), dice = (n) => { const v = Math.sin(key * 12.99 + s * 4.1 + n * 78.2) * 43758.5; return v - Math.floor(v); };
+        const on = w.what === "type" ? 1 : 0, press = on * Math.max(0, Math.sin((beat - key) * Math.PI)), first = dice(1) < 0.5;
+        spot(0.085 + on * (dice(2) - 0.5) * 0.05, desk + 0.052 - press * 0.013, 0.415 + on * (dice(3) - 0.5) * 0.035, [-s * 0.12, -0.14, 0.98], [0, -1, 0], [0.38 + (first ? press * 0.42 : 0), 0.38 + (first ? 0 : press * 0.42)], 2.2); continue;
+      }
       if (pose === "coffee" && s > 0) { // hold the cup, and take a sip now and then
         const k = this.talking ? 0 : Math.max(0, Math.min(1, (Math.sin(t * 0.45) - 0.72) * 6));
         spot(0.17 - k * 0.105, 0.86 + k * 0.295, 0.25 - k * 0.05, [-0.4, k * 0.4, 0.9], [-1, k * 0.1, -0.4], 0.8); continue;
@@ -285,15 +296,16 @@ export class Person {
     }
   }
   /** Hand in line with the arm, fingers softly bent. */
-  relax(a, ease, curl) { a.hand.quaternion.slerp(new THREE.Quaternion(), ease); a.fingers.rotation.z += (-a.s * curl - a.fingers.rotation.z) * ease; }
+  relax(a, ease, curl) { a.hand.quaternion.slerp(new THREE.Quaternion(), ease); this.curl(a, curl, curl, ease); }
   /** Put a palm on a point in front of the body: fingers point along f, the palm looks along n. */
   place(a, p, f, n, curl, ease) {
     f.normalize(); n.addScaledVector(f, -n.dot(f)).normalize();
     this.bend(a, p.addScaledVector(f, -0.034).sub(this.hips.position).sub(this.torso.position).applyQuaternion(this.torso.quaternion.clone().invert()), 0.2, ease);
     const x = n.multiplyScalar(-a.s), y = f.multiplyScalar(-1), want = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)));
     a.hand.quaternion.slerp(this.torso.quaternion.clone().multiply(a.upper.quaternion).multiply(a.lower.quaternion).invert().multiply(want), ease);
-    a.fingers.rotation.z += (-a.s * curl - a.fingers.rotation.z) * ease;
+    const [one, two] = Array.isArray(curl) ? curl : [curl, curl]; this.curl(a, one, two, ease);
   }
+  curl(a, one, two, ease) { a.fingers.rotation.z += (-a.s * one - a.fingers.rotation.z) * ease; a.others.rotation.z += (-a.s * two - a.others.rotation.z) * ease; }
   /** Put the right hand on a point in the room. */
   reachTo(a, ease) { this.torso.updateWorldMatrix(true, false); this.bend(a, this.torso.worldToLocal(this.reach.clone()), 0.245, ease); this.relax(a, ease, 0.25); }
   /** Bend shoulder and elbow so the arm ends at this point of the upper body. B is the length below the elbow. */
