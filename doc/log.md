@@ -2,6 +2,28 @@
 
 Every change and new idea goes here, newest day first.
 
+## 2026-12-30, second part
+
+### Ideas
+
+- A library, a cafe, and department rooms where each person has one job.
+- A personal assistant who watches the project and tells me about problems.
+- Work shown on a laptop and on monitors, like in a real office.
+- The project starts with everyone introducing themselves, and I can skip it.
+
+### Built
+
+- Library, cafe, Research, Documents and Newsroom, with a longer hallway.
+- Chairs that people pull back, sit on, and move closer to the table.
+- Breaks: take a book and read it, make coffee, or look at a picture.
+- Twelve new faces, so nobody looks the same.
+
+### Fixed
+
+- Mouths floated in front of the face. The mouth was a flat piece on a round face. It now follows the curve.
+- Hands were in strange places. The arms used fixed angles, so the hands ended in the air. Now each hand goes to a real place: the table, the lap, a cup or a book.
+- Arms disappeared while reading. One number was missing in the first moment, so the arm position could not be calculated.
+
 ## 2026-12-30
 
 ### Ideas

@@ -1,0 +1,61 @@
+// Finds a walking route around furniture and walls, and the small steps to use a chair.
+
+/** Returns route(from, to): corner points that never cross a wall or furniture. */
+export function createPaths(office) {
+  const G = 0.15, X0 = -14.4, Z0 = -33, nx = 192, nz = 320, cost = new Uint8Array(nx * nz).fill(255), R = 0.25;
+  const at = (x, z) => { const i = Math.round((x - X0) / G), k = Math.round((z - Z0) / G); return i < 0 || k < 0 || i >= nx || k >= nz ? -1 : k * nx + i; };
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+    const x = X0 + i * G, z = Z0 + k * G;
+    if (!office.colliders.some((c) => { const px = Math.max(c.x1, Math.min(x, c.x2)), pz = Math.max(c.z1, Math.min(z, c.z2)); return (x - px) ** 2 + (z - pz) ** 2 < R * R; })) cost[k * nx + i] = office.moving.some((c) => (c.x - x) ** 2 + (c.z - z) ** 2 < 0.23) ? 12 : 1;
+  }
+  const open = ([x, z]) => { for (let r = 0; r < 12; r++) for (let a = 0; a < (r ? 16 : 1); a++) { const n = at(x + Math.sin(a * 0.3927) * r * G, z + Math.cos(a * 0.3927) * r * G); if (n >= 0 && cost[n] < 255) return n; } return -1; };
+  const point = (n) => [X0 + (n % nx) * G, Z0 + Math.floor(n / nx) * G];
+  const straight = (a, b) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(d / 0.07); for (let i = 0; i <= n; i++) { const c = at(a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n); if (c < 0 || cost[c] > 1) return false; } return true; };
+  const g = new Float32Array(nx * nz), came = new Int32Array(nx * nz);
+  return function route(from, to) {
+    const s = open(from), e = open(to);
+    if (s < 0 || e < 0) return [to];
+    g.fill(Infinity); g[s] = 0; came[s] = -1;
+    const ex = e % nx, ez = Math.floor(e / nx), far = (n) => { const dx = Math.abs((n % nx) - ex), dz = Math.abs(Math.floor(n / nx) - ez); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+    const heap = [[far(s), s]];
+    const push = (v) => { let i = heap.push(v) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= v[0]) break; heap[i] = heap[p]; i = p; } heap[i] = v; };
+    const pop = () => { const first = heap[0], v = heap.pop(); if (heap.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= v[0]) break; heap[i] = heap[c]; i = c; } heap[i] = v; } return first; };
+    while (heap.length) {
+      const [f, n] = pop();
+      if (n === e) break;
+      if (f > g[n] + far(n) + 0.001) continue;
+      const i = n % nx, k = Math.floor(n / nx);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if ((!dx && !dz) || i + dx < 0 || k + dz < 0 || i + dx >= nx || k + dz >= nz) continue;
+        const m = n + dx + dz * nx;
+        if (cost[m] === 255 || (dx && dz && (cost[n + dx] === 255 || cost[n + dz * nx] === 255))) continue;
+        const d = g[n] + cost[m] * (dx && dz ? 1.414 : 1);
+        if (d < g[m]) { g[m] = d; came[m] = n; push([d + far(m), m]); }
+      }
+    }
+    if (g[e] === Infinity) return [to];
+    const all = [to]; for (let n = e; n >= 0; n = came[n]) all.push(point(n)); all.push(from); all.reverse();
+    // Pull the string tight, so people walk in straight lines instead of small steps.
+    const out = []; let i = 0;
+    while (i < all.length - 1) { let j = Math.min(all.length - 1, i + 90); while (j > i + 1 && !straight(all[i], all[j])) j--; out.push(all[j]); i = j; }
+    return out;
+  };
+}
+
+/** A point beside a chair: "side" to its left or right, "back" behind the seat. */
+export const beside = (c, side, back) => [c.x + Math.cos(c.ry) * side - Math.sin(c.ry) * back, c.z - Math.sin(c.ry) * side - Math.cos(c.ry) * back];
+/** Hold the chair, pull it back, step in, sit down, and move closer to the table. */
+export function sitDown(c, quick) {
+  const s = c.hand ?? 1, back = c.kind === "tub" ? 0.5 : 0.6;
+  if (!c.chair) return c.front || c.side ? [c.side, [c.x, c.z, c.ry]] : [[c.x, c.z]];
+  const [hx, hz] = beside(c, 0.62 * s, 0.42), look = c.ry - (s * Math.PI) / 2;
+  return [[hx, hz], { act: "pull", chair: c.chair, to: back, seconds: quick ? 0.7 : 1.15, ry: look }, beside(c, 0.55 * s, 0.2), { x: beside(c, 0, 0.16)[0], z: beside(c, 0, 0.16)[1], ry: c.ry, pose: "walk", speed: 1.1 },
+    { x: beside(c, 0, back)[0], z: beside(c, 0, back)[1], ry: c.ry, speed: 0.75 }, { x: c.x, z: c.z, ry: c.ry, chair: c.chair, speed: quick ? 0.9 : 0.55 }];
+}
+/** The same in reverse: slide back, stand up, step out, and push the chair in. */
+export function standUp(c, quick) {
+  const s = c.hand ?? 1, back = c.kind === "tub" ? 0.5 : 0.6;
+  if (!c.chair) return c.side ? [[...c.side, c.ry]] : [];
+  const step = beside(c, 0, 0.16), end = beside(c, 0, back);
+  return [{ x: end[0], z: end[1], ry: c.ry, chair: c.chair, speed: 0.85 }, { x: step[0], z: step[1], ry: c.ry, pose: "walk", speed: 1 }, beside(c, 0.55 * s, 0.2), beside(c, 0.62 * s, 0.42), { act: "pull", chair: c.chair, to: 0, seconds: quick ? 0.6 : 1, ry: c.ry - (s * Math.PI) / 2 }];
+}
