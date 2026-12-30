@@ -313,15 +313,37 @@ export function buildOffice(scene) {
   { const m = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 1.5), new THREE.MeshBasicMaterial({ transparent: true, map: boardMap })); m.position.set(7, 1.65, -4.12); m.rotation.y = Math.PI; scene.add(m); screens.push(m); }
   /** The whiteboard always shows the team's real work. */
   const writeBoard = (lines) => { const g = board.getContext("2d"), hand = "'Comic Neue', 'Segoe Print', 'Noto Sans', sans-serif"; g.clearRect(0, 0, 1050, 450); g.fillStyle = "#30363a"; g.font = `64px ${hand}`; g.fillText("Our work", 70, 90); g.fillRect(70, 108, 270, 4); g.font = `40px ${hand}`; lines.forEach((t, i) => g.fillText(`•  ${t}`, 80, 178 + i * 62, 900)); boardMap.needsUpdate = true; };
-  rug(7.6, 7.2, 6.8, -9.1); shade(2.6, 6.4, 6.8, -9.1);
-  box(mats.wood, 1.5, 0.045, 5.5, 6.8, 0.74, -9.1); box(mats.white, 0.5, 0.66, 3.9, 6.8, 0.36, -9.1); at(6.8, 0, -9.1, 0, () => block(1.5, 5.5));
-  for (const s of [-1, 1]) { for (const e of [-1, 1]) box(mats.white, 0.07, 0.72, 0.07, 6.8 + e * 0.68, 0.36, -9.1 + s * 2.6); box(mats.white, 1.4, 0.06, 0.07, 6.8, 0.04, -9.1 + s * 2.6); }
+  rug(7.6, 7.2, 6.8, -9.1);
   smallPlant(6.8, 0.765, -9.9, 1.5); box(mats.black, 0.1, 0.12, 0.1, 6.85, 0.82, -9.3); box(mats.black, 0.2, 0.006, 0.3, 6.8, 0.766, -8.7);
-  const meeting = [];
-  for (const z of [-11.05, -9.75, -8.45, -7.15]) for (const s of [-1, 1]) meeting.push(chairAt(6.8 + s * 0.92, z, s < 0 ? Math.PI / 2 : -Math.PI / 2));
-  meeting.push(chairAt(6.8, -6.18, Math.PI)); // the head of the table
-  // For a big meeting: a second row on both sides.
-  for (const z of [-11.1, -9.95, -8.8, -7.65]) for (const [x, ry] of [[3.55, Math.PI / 2], [10.05, -Math.PI / 2]]) { shellChair(x, z, ry); meeting.push({ x, z, ry, front: true }); }
+  // The table normally has 6 chairs. For a bigger meeting it grows, and more of the same chairs come: 10, or 14.
+  const E = Math.PI / 2, rows = (x, half, zs) => zs.flatMap((z) => [-1, 1].map((s) => [x + s * (half + 0.17), z, -s * E]));
+  const spots = {}, tables = [
+    { x: 6.8, z: -9.4, w: 1.5, d: 4.2, seats: rows(6.8, 0.75, [-10.7, -9.4, -8.1]) },
+    { x: 6.8, z: -8.95, w: 1.5, d: 5.7, seats: rows(6.8, 0.75, [-11.35, -10.15, -8.95, -7.75, -6.55]) },
+    { x: 6.7, z: -8.93, w: 4.5, d: 6.05, seats: [...rows(6.7, 2.25, [-11.5, -10.3, -9.1, -7.9, -6.75]), ...[-1.8, 1.8, -0.6, 0.6].map((x) => [6.7 + x, -5.73, Math.PI])] },
+  ];
+  const meeting = tables[2].seats.map(([x, z, ry]) => chairAt(x, z, ry)), tableBlock = { x1: 0, x2: 0, z1: 0, z2: 0, tall: false }; colliders.push(tableBlock);
+  const part = (mat, h, y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat); m.scale.y = h; m.position.y = y; scene.add(m); return m; };
+  const topPart = part(mats.wood, 0.045, 0.74), foot = part(mats.white, 0.66, 0.36), legs = [-1, 1].flatMap((a) => [-1, 1].map((b) => ({ a, b, m: part(mats.white, 0.72, 0.36) }))), bars = [-1, 1].map((b) => ({ b, m: part(mats.white, 0.06, 0.04) }));
+  const dark = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mats.shade); dark.rotation.x = -Math.PI / 2; dark.position.y = 0.014; dark.renderOrder = 1; scene.add(dark);
+  const shape = { x: 0, z: 0, w: 0, d: 0 }; let tableSize = -1;
+  const drawTable = () => {
+    const { x, z, w, d } = shape, put3 = (m, px, pz, sx, sz) => { m.position.x = px; m.position.z = pz; m.scale.x = sx; m.scale.z = sz; };
+    put3(topPart, x, z, w, d); put3(foot, x, z, w - 1, d - 1.6); for (const { a, b, m } of legs) put3(m, x + a * (w / 2 - 0.07), z + b * (d / 2 - 0.15), 0.07, 0.07); for (const { b, m } of bars) put3(m, x, z + b * (d / 2 - 0.15), w - 0.1, 0.07);
+    dark.position.x = x; dark.position.z = z; dark.scale.set(w + 1.1, d + 1, 1);
+  };
+  /** Set the table for this many people. Returns true when it changed. Chairs that are not needed are put away ("off"). */
+  const setTable = (people) => {
+    const size = people <= 6 ? 0 : people <= 10 ? 1 : 2; if (size === tableSize) return false;
+    const t = tables[size], first = tableSize < 0; tableSize = size;
+    meeting.forEach((c, i) => { const to = t.seats[i], was = c.off; c.off = c.chair.off = !to; if (!to) return; const [x, z, ry] = to; Object.assign(c, { x, z, ry }); Object.assign(c.chair, { x, z, ry, o: 0, held: 0 }); if (was || first) Object.assign(c.chair, { px: x, pz: z, pr: ry }); });
+    Object.assign(tableBlock, { x1: t.x - t.w / 2, x2: t.x + t.w / 2, z1: t.z - t.d / 2, z2: t.z + t.d / 2 });
+    spots.meeting = [[6.8, -6.1, 0], [6.8, -5.2, 0], [6.7, -4.6, 0]][size]; // where you stand when you come in
+    if (first) { Object.assign(shape, { x: t.x, z: t.z, w: t.w, d: t.d }); drawTable(); for (const c of meeting) c.chair.show = c.off ? 0 : 1; }
+    return true;
+  };
+  const growTable = (dt) => { const t = tables[tableSize]; let far = 0; for (const k of ["x", "z", "w", "d"]) far = Math.max(far, Math.abs(t[k] - shape[k])); if (!far) return; for (const k of ["x", "z", "w", "d"]) shape[k] = far < 0.003 ? t[k] : shape[k] + (t[k] - shape[k]) * (1 - Math.exp(-dt * 4)); drawTable(); };
+  setTable(6);
   bigPlant(2.95, -12.9, 1.1); lamp(6.8, -10.4, 3.4); lamp(6.8, -8.2, 3.4); for (const z of [-6, -12]) beam(2.2, z, 11, z);
 
   // ---- Your own office (x -10.6 to -2.2, z -3 to 6.4) ----
@@ -476,11 +498,22 @@ export function buildOffice(scene) {
   }
   const spot = new THREE.Object3D();
   /** Draw the chairs where they are now. A chair that nobody holds slides back under its table. */
-  const moveChairs = (dt) => { for (const c of moving) { if (c.held > 0) c.held--; else c.o *= Math.exp(-dt * 5); if (c.o < 0.002) c.o = 0; if (c.drawn === c.o) continue; c.drawn = c.o; spot.position.set(c.x - Math.sin(c.ry) * c.o, 0, c.z - Math.cos(c.ry) * c.o); spot.rotation.y = c.ry; spot.updateMatrix(); for (const m of copies[c.kind]) { m.setMatrixAt(c.i, spot.matrix); m.instanceMatrix.needsUpdate = true; } } };
+  const moveChairs = (dt) => {
+    growTable(dt); const ease = 1 - Math.exp(-dt * 5);
+    for (const c of moving) {
+      if (c.held > 0) c.held--; else c.o *= Math.exp(-dt * 5); if (c.o < 0.002) c.o = 0;
+      // Meeting chairs also move to a new place, and appear or go away, when the table changes.
+      let live = false;
+      if (c.show !== undefined) { const want = c.off ? 0 : 1; if (c.show !== want) { live = true; c.show = Math.abs(want - c.show) < 0.01 ? want : c.show + (want - c.show) * ease; } if (!c.off && (c.px !== c.x || c.pz !== c.z || c.pr !== c.ry)) { live = true; const near = Math.hypot(c.px - c.x, c.pz - c.z) + Math.abs(c.pr - c.ry) < 0.004; for (const [p, k] of [["px", "x"], ["pz", "z"], ["pr", "ry"]]) c[p] = near ? c[k] : c[p] + (c[k] - c[p]) * ease; } }
+      if (c.drawn === c.o && !live) continue; c.drawn = c.o;
+      const x = c.px ?? c.x, z = c.pz ?? c.z, ry = c.pr ?? c.ry;
+      spot.position.set(x - Math.sin(ry) * c.o, 0, z - Math.cos(ry) * c.o); spot.rotation.y = ry; spot.scale.setScalar(Math.max(0.0001, c.show ?? 1)); spot.updateMatrix(); for (const m of copies[c.kind]) { m.setMatrixAt(c.i, spot.matrix); m.instanceMatrix.needsUpdate = true; }
+    }
+  };
   moveChairs(0);
 
   return {
-    colliders, doors, desks, writeBoard, showSlide, screens, laptop, assistant, boards, shelves, myShelves, moving, moveChairs,
+    colliders, doors, desks, writeBoard, showSlide, screens, laptop, assistant, boards, shelves, myShelves, moving, moveChairs, setTable,
     /** Where you stand to present, and the camera that shows you and your slides. */
     stage: { x: 8.75, z: -12.75, ry: -0.3, camera: [7.15, 1.85, -8.9], look: [7.2, 1.5, -13.7], audience: [6.3, 2.6, -7], watch: [7.35, 1.3, -13.7] },
     /** More places where only you sit. */
@@ -493,6 +526,6 @@ export function buildOffice(scene) {
       read, brew: [{ x: 11.3, z: -2.95, ry: Math.PI }], view: [{ x: 0.75, z: 0.75, ry: Math.PI / 2 }, { x: 0.75, z: -1.65, ry: Math.PI / 2 }],
     },
     /** Where you stand and look when you use a room button. */
-    spots: { entrance: [0, 12.6, 0], office: [-5.9, -5.7, 0.75], meeting: [4.5, -5.5, -0.35], rest: [3.6, 3.9, -0.95], mine: [-5, -1.1, 2.95], library: [-6, -17, 1.0], research: [5.4, -17.2, -0.95], document: [-5.4, -27.2, 0.95], news: [5.4, -27.2, -0.95] },
+    spots: Object.assign(spots, { entrance: [0, 12.6, 0], office: [-5.9, -5.7, 0.75], rest: [3.6, 3.9, -0.95], mine: [-5, -1.1, 2.95], library: [-6, -17, 1.0], research: [5.4, -17.2, -0.95], document: [-5.4, -27.2, 0.95], news: [5.4, -27.2, -0.95] }),
   };
 }

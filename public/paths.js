@@ -4,12 +4,13 @@
 export function createPaths(office) {
   const G = 0.15, X0 = -14.4, Z0 = -33, nx = 192, nz = 320, cost = new Uint8Array(nx * nz).fill(255), R = 0.25, TIGHT = 0.1;
   const at = (x, z) => { const i = Math.round((x - X0) / G), k = Math.round((z - Z0) / G); return i < 0 || k < 0 || i >= nx || k >= nz ? -1 : k * nx + i; };
-  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+  const measure = (i0 = 0, i1 = nx, k0 = 0, k1 = nz) => { for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) {
     const x = X0 + i * G, z = Z0 + k * G;
     let gap = 9; for (const c of office.colliders) { const px = Math.max(c.x1, Math.min(x, c.x2)), pz = Math.max(c.z1, Math.min(z, c.z2)); gap = Math.min(gap, Math.hypot(x - px, z - pz)); }
     // Normal floor costs 1. A narrow gap, like between a sofa and its table, costs more. Chairs are only crossed when there is no other way.
-    if (gap > TIGHT) cost[k * nx + i] = office.moving.some((c) => (c.x - x) ** 2 + (c.z - z) ** 2 < 0.2) ? 60 : gap < R ? 8 : 1;
-  }
+    cost[k * nx + i] = gap <= TIGHT ? 255 : office.moving.some((c) => !c.off && (c.x - x) ** 2 + (c.z - z) ** 2 < 0.2) ? 60 : gap < R ? 8 : 1;
+  } };
+  measure();
   const point = (n) => [X0 + (n % nx) * G, Z0 + Math.floor(n / nx) * G];
   /** True when a straight line cuts through a wall or furniture. */
   const cuts = (x, z, [px, pz]) => { const n = Math.ceil(Math.hypot(px - x, pz - z) / 0.05); for (let i = 1; i <= n; i++) { const qx = x + ((px - x) * i) / n, qz = z + ((pz - z) * i) / n; if (office.colliders.some((c) => qx > c.x1 && qx < c.x2 && qz > c.z1 && qz < c.z2)) return true; } return false; };
@@ -19,6 +20,8 @@ export function createPaths(office) {
   const g = new Float32Array(nx * nz), came = new Int32Array(nx * nz);
   /** With "avoid", the way also goes around these people. The answer is null when they block every way. */
   route.settle = (spot) => { const m = open(spot); return m < 0 ? spot : point(m); };
+  /** Furniture moved here: look at this part of the floor again. */
+  route.again = (x1, x2, z1, z2) => measure(Math.max(0, Math.floor((x1 - X0) / G)), Math.min(nx, Math.ceil((x2 - X0) / G)), Math.max(0, Math.floor((z1 - Z0) / G)), Math.min(nz, Math.ceil((z2 - Z0) / G)));
   return route;
   function route(from, to, avoid) {
     if (!avoid?.length) return find(from, to);
