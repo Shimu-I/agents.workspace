@@ -112,6 +112,7 @@ async function openLaptop(to = "board") {
   if (to === "activity") await loadActivity();
   if (to === "inbox") void post("/api/inbox", {});
   await draw(); if (to === "team") await drawDash();
+  for (const p of document.querySelectorAll("#laptop .page")) p.scrollTop = 0; // a new page starts at the top
 }
 async function loadLibrary() { libFiles = await (await fetch(`/api/library?q=${encodeURIComponent(libQuery)}`)).json(); }
 function drawLaptop() {

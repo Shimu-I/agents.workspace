@@ -138,3 +138,7 @@ Each problem is also a closed issue on GitHub.
 **32. The picture was blurry**
 - Cause: on a busy computer, the office lowered the picture to 60 percent of the pixels to stay smooth, and it never went back.
 - Fix: the lowest level is now the real number of pixels of the screen. Normally it draws even more, so edges and signs are clear. After some smooth seconds, it tries the sharper picture again.
+
+**33. Laptop pages opened half scrolled down**
+- Cause: most laptop pages share one scrolling box. When I scrolled down on one page and opened another, the new page kept the old position.
+- Fix: opening a page always goes back to the top.

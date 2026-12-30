@@ -36,6 +36,8 @@ Every change and new idea goes here, newest day first.
 - Personal chat: open questions arrive there after the meeting, with a button to talk about it.
 - Activity page on the laptop, with a filter for each team and person. It is saved in `data/activity.jsonl`.
 - A guide for the CEO, a study guide, all decisions, and all problems with their fixes.
+- A start guide: how to start the office alone, and what to do when something does not work. Checked on six screen sizes, from 1024 x 600 to 2560 x 1440.
+- Two videos, filmed in a copy of the office with sample data. The voices come from Kokoro, which runs on the computer. Every person has their own voice, and both videos have subtitles you can turn on.
 
 ### Fixed
 
@@ -43,6 +45,7 @@ Every change and new idea goes here, newest day first.
 - Answers in a chat were sometimes written to the wrong person.
 - A talk could follow me to another room.
 - The picture was blurry. When the computer was busy, the office went down to 60 percent of the pixels and stayed there. Now it never goes below the real pixels of the screen, and it gets sharp again by itself.
+- A new page on the laptop opened half scrolled down. Now every page starts at the top.
 - The arrow on the floor moved away from the cursor. Now it lies exactly under it, and I walk around furniture to reach it.
 - Looking through my own eyes while sitting showed the wall behind me.
 - After leaving a talk with Esc, the keys did not work until I clicked the office.
