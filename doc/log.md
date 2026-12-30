@@ -6,6 +6,7 @@ Every change and new idea goes here, newest day first.
 
 ### Ideas
 
+- A short cinema tour of the office, with a personal text for every leader.
 - Every department has its own colour and a clear order of people, with a leader.
 - Click a person to see who they are and what they work on.
 - A group chat for each room instead of the bar at the top, and a common group where everyone talks freely.
@@ -36,6 +37,7 @@ Every change and new idea goes here, newest day first.
 - Personal chat: open questions arrive there after the meeting, with a button to talk about it.
 - Activity page on the laptop, with a filter for each team and person. It is saved in `data/activity.jsonl`.
 - A guide for the CEO, a study guide, all decisions, and all problems with their fixes.
+- A film: the CEO walks through the office and every team leader welcomes her. The [script](tour-script.md) is in this folder.
 - "Where is everything saved?" in the start guide.
 - Steps for getting reports by email, in the start guide.
 - A start guide: how to start the office alone, and what to do when something does not work. Checked on six screen sizes, from 1024 x 600 to 2560 x 1440.

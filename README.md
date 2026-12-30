@@ -4,7 +4,9 @@
 
 An office on your own computer where AI agents are your employees. You walk around in 3D, talk to them, give them work, and check it on their screens.
 
-**[Watch the short video](doc/media/tour.mp4)** (1 minute) or the **[full presentation](doc/media/presentation.mp4)** (7 minutes), both with voice
+**[Take the office tour](doc/media/office-tour.mp4)** (a 1.5 minute film: walk in and meet every team leader)
+
+More videos: **[quick look](doc/media/tour.mp4)** (1 minute) and **[full presentation](doc/media/presentation.mp4)** (7 minutes)
 
 ## What problem does it solve?
 
