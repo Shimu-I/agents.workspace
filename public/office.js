@@ -356,8 +356,14 @@ export function createOffice(canvas, { onPerson, onScreen, onNear, onPraise, onP
       return { x, z, r, score: Math.hypot(x - you.x, z - you.z) + (bad ? 5 : 0) + depth(x, z, c, id) * 60 };
     }).sort((p, q) => p.score - q.score);
     const to = spots[0], r = to.r, mx = (ax + to.x) / 2, mz = (az + to.z) / 2, nx = (to.z - az) / r, nz = -(to.x - ax) / r;
-    const way = [1, -1].find((w) => clear(mx, mz, mx + nx * w * 2, mz + nz * w * 2)) ?? 1;
-    act = { id, kind, t: 0, from: [you.x, you.z], to, up, mid: [mx, mz], face: Math.atan2(ax - to.x, az - to.z), camera: [mx + nx * way * 1.75, 1.6, mz + nz * way * 1.75], look: [mx, 1.2, mz] };
+    // The camera looks from the side. It turns a little when a wall or another person is in the way.
+    const others = [...people].filter(([other]) => other !== id).map(([, o]) => o.body.root.position), side = Math.atan2(nx, nz);
+    const lookFrom = [0, 0.35, -0.35, 0.7, -0.7].flatMap((t) => [side + t, side + Math.PI + t]).map((a) => {
+      const vx = Math.sin(a), vz = Math.cos(a);
+      const near = Math.min(9, ...others.map((o) => { const along = Math.max(0, Math.min(1.9, (o.x - mx) * vx + (o.z - mz) * vz)); return Math.hypot(o.x - mx - vx * along, o.z - mz - vz * along); }));
+      return { vx, vz, score: (clear(mx, mz, mx + vx * 2, mz + vz * 2) ? 0 : 20) + Math.max(0, 0.75 - near) * 10 };
+    }).reduce((p, q) => (q.score < p.score - 0.01 ? q : p));
+    act = { id, kind, t: 0, from: [you.x, you.z], to, up, mid: [mx, mz], face: Math.atan2(ax - to.x, az - to.z), camera: [mx + lookFrom.vx * 1.75, 1.6, mz + lookFrom.vz * 1.75], look: [mx, 1.2, mz] };
     if (up) s.body.walk(standUp(c, true));
     yaw = view.yaw = act.face + Math.PI; pitch = view.pitch = -0.15;
     return true;
