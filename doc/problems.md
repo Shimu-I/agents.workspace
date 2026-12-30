@@ -142,3 +142,7 @@ Each problem is also a closed issue on GitHub.
 **33. Laptop pages opened half scrolled down**
 - Cause: most laptop pages share one scrolling box. When I scrolled down on one page and opened another, the new page kept the old position.
 - Fix: opening a page always goes back to the top.
+
+**34. Most people could not present**
+- Cause: the window for choosing a presenter still listed only the first three agents. When I asked someone from another team, nobody was selected.
+- Fix: the window lists everyone who has finished work to show.

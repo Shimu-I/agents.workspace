@@ -46,6 +46,7 @@ Every change and new idea goes here, newest day first.
 - A talk could follow me to another room.
 - The picture was blurry. When the computer was busy, the office went down to 60 percent of the pixels and stayed there. Now it never goes below the real pixels of the screen, and it gets sharp again by itself.
 - A new page on the laptop opened half scrolled down. Now every page starts at the top.
+- Only three people could be chosen to present. Now everyone with finished work can.
 - The arrow on the floor moved away from the cursor. Now it lies exactly under it, and I walk around furniture to reach it.
 - Looking through my own eyes while sitting showed the wall behind me.
 - After leaving a talk with Esc, the keys did not work until I clicked the office.

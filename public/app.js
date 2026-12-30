@@ -170,7 +170,7 @@ function done(s) {
   return m ? Math.round(((m[1] - 1) / m[2]) * 100) : 0;
 }
 /** Choose a person by their face. */
-const facePicker = (name, chosen, me) => [...(me ? [{ id: "me", name: "You" }] : []), ...core()].map((a) => `<label><input type="radio" name="${name}" value="${esc(a.id)}" ${a.id === chosen ? "checked" : ""}><span>${face(a.id, 0)}${esc(a.name)}</span></label>`).join("");
+const facePicker = (name, chosen, me, list = core()) => [...(me ? [{ id: "me", name: "You" }] : []), ...list].map((a) => `<label><input type="radio" name="${name}" value="${esc(a.id)}" ${a.id === chosen ? "checked" : ""}><span>${face(a.id, 0)}${esc(a.name)}</span></label>`).join("");
 const doneJob = (j) => Math.round(j.steps.reduce((sum, s) => sum + done(s), 0) / j.steps.length);
 const icons = { done: "✓", approved: "★", appreciated: "♥", sentBack: "↺", tooMuch: "!", failed: "✕" };
 
@@ -289,11 +289,13 @@ async function endSlides(ask = true) {
 function openPresent(who = "me") {
   if (slides.length) return toast("End this presentation first.");
   const f = $("#present-form"); f.reset(); $(".error", f).textContent = "";
-  $("#present-who").innerHTML = `<legend class="sr">Who will present?</legend>${facePicker("who", who, true)}`;
+  $("#present-who").innerHTML = `<legend class="sr">Who will present?</legend>${facePicker("who", who, true, state.agents.filter((a) => a.id === who || canPresent(a.id)))}`;
   if (who === "me") office?.present({ title: "Ready to present", lines: [], count: "" }); // your character walks up to the screen
   syncPresent();
   $("#present-dialog").showModal();
 }
+/** Everyone with finished work can present it, in every team. */
+const canPresent = (id) => state.jobs.some((j) => j.steps.some((s) => s.agentId === id && ["done", "approved"].includes(s.status) && s.output.endsWith(".md")));
 /** You can present any finished work. An agent presents their own. */
 function syncPresent() {
   const f = $("#present-form"), who = f.who.value, mine = who === "me";
@@ -424,7 +426,7 @@ function drawTalk() {
   const pa = talkTo === "pa"; $("#pa-day").hidden = $("#pa-bugs").hidden = !pa;
   put($("#talk-to"), talkTo ? `${face(talkTo, 0, "small")}<span>${esc(nameOf(talkTo))}</span>` : `${icon("people")}<span>Everyone</span>`);
   $("#talk-shake").hidden = !talkTo; $("#talk-task").hidden = !talkTo || pa || talkTo === "l1";
-  $("#talk-present").hidden = !talkTo || !state.jobs.some((j) => j.steps.some((s) => s.agentId === talkTo && ["done", "approved"].includes(s.status) && s.output.endsWith(".md")));
+  $("#talk-present").hidden = !talkTo || !canPresent(talkTo);
   $("#talk-end").hidden = !talkTo;
   $("#talk-praise").hidden = !talkTo; drawHands();
   $("#talk-work").hidden = !talkTo || !latestFor(talkTo);
