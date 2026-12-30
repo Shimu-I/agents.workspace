@@ -26,7 +26,7 @@ function next() {
   const { text, isFemale, look, onStart, onEnd } = current;
   onStart();
   let over = false;
-  const done = () => { if (over) return; over = true; clearTimeout(limit); onEnd(); current = null; stopCurrent = null; setTimeout(next, 350); };
+  const done = (cut) => { if (over) return; over = true; clearTimeout(limit); onEnd(cut === true); current = null; stopCurrent = null; setTimeout(next, 350); };
   stopCurrent = done;
   // Reading time: used as subtitles when there is no voice, and as a safety limit when there is.
   const reading = 900 + text.length * 62;
@@ -45,7 +45,7 @@ function next() {
   });
 }
 /** Stop everyone, so you can speak. */
-export function hush() { queue.length = 0; const stop = stopCurrent; synth?.cancel(); stop?.(); }
+export function hush() { queue.length = 0; const stop = stopCurrent; stop?.(true); synth?.cancel(); }
 
 let recognizer = null;
 export function listen({ onText, onFinal, onError, onStop }) {

@@ -1,10 +1,19 @@
-import { canListen, hasVoices, hold, hush, listen, setMuted, speak } from "./voice.js";
+import { canListen, hasVoices, hold, hush, listen, setMuted, speak, speaking } from "./voice.js";
+import { dress, icon } from "./icons.js";
+import { ago, boardView, chain, dayCards, esc, kinds, libraryView, picture, problemsView } from "./views.js";
 
 const $ = (s, el = document) => el.querySelector(s);
-const esc = (s = "") => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const roleNames = { researcher: "Researcher", reviewer: "Reviewer", planner: "Planner" };
+/** The team office. Department staff have a room of their own. */
+const core = () => state.agents.filter((a) => !a.room);
+// Your assistant hears about every mistake on this page, so she can show you where it is.
+const told = new Set();
+function tellCrash(message, file = "", line = 0) { const key = `${message}${line}`; if (told.has(key) || told.size > 10 || /ResizeObserver|Failed to fetch|Load failed/.test(message)) return; told.add(key); fetch("/api/crash", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message, file: file.split("?")[0], line, loaded: performance.timeOrigin }) }).catch(() => {}); }
+addEventListener("error", (e) => { if (e.message) tellCrash(e.message, e.filename, e.lineno); });
+addEventListener("unhandledrejection", (e) => { const at = String(e.reason?.stack ?? "").match(/([\w-]+\.js)[^:]*:(\d+)/); tellCrash(String(e.reason?.message ?? e.reason), at?.[1], Number(at?.[2] ?? 0)); });
 let office, talkTo = null, proposal = null, heard = null, entered = false;
 let state, jobId, stepIndex, shown = "";
+for (const el of document.querySelectorAll("[data-icon]")) if (el.tagName === "BUTTON") dress(el, el.dataset.icon, el.textContent); else el.innerHTML = icon(el.dataset.icon);
 
 async function post(url, body = {}) {
   const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -72,41 +81,73 @@ function put(el, html) { if (el.dataset.html !== html) { el.dataset.html = html;
 
 function screenFor(id) {
   const w = latestFor(id);
-  if (!w) return { live: false, title: "Ready for work", text: "Good day. I have no work yet. Give me something from the work board, or come and talk to me." };
+  if (id === "l1") return { live: false, title: "Library", text: "Every document of the office is here. Click to search." };
+  if (!w) return { live: false, title: "Ready for work", text: "Good day. I have no work yet. Give me something from your laptop, or come and talk to me." };
   if (w.live) return { live: true, title: w.step.progress || w.step.title, text: w.step.draft || w.job.title };
   return { live: false, worried: w.step.status === "failed", title: w.step.output, text: `${stepState(w.step)}: ${w.job.title}. ${w.step.error ?? "Click this screen to open it."}` };
 }
-function drawTeam() {
-  const rows = state.agents.map((a) => { const w = latestFor(a.id); return `<div class="mate"><button class="seat" data-agent="${esc(a.id)}">${esc(a.name)}, ${roleNames[a.role]}<small>${esc(w ? stepState(w.step) : "No work yet")}</small></button>${state.agents.length > 1 && !a.busy ? `<button class="remove" data-remove="${esc(a.id)}" aria-label="Remove ${esc(a.name)}">Remove</button>` : ""}</div>`; });
-  if (state.agents.length < state.maxAgents) rows.push('<button id="add-agent">Add an agent</button>');
-  const focused = document.activeElement?.dataset?.agent;
-  if (put($("#team"), rows.join("")) && focused) $(`[data-agent="${CSS.escape(focused)}"]`)?.focus();
+/** The board in each department room follows its newest job. */
+function roomBoards() {
+  const out = {};
+  for (const kind of ["document", "research", "news"]) {
+    const staff = state.agents.filter((a) => a.room === kind), job = state.jobs.find((j) => j.kind === kind && j.steps.some((s) => staff.some((a) => a.id === s.agentId)));
+    out[kind] = { title: job?.title ?? "Ready for work", note: job ? (job.running ? "Work in progress" : jobState(job)) : "Choose Give new work on your laptop", steps: staff.map((a) => { const s = job?.steps.find((x) => x.agentId === a.id); return { name: a.name, text: s?.title ?? a.title, state: s?.status ?? "", done: s ? done(s) : 0 }; }) };
+  }
+  return out;
 }
 
-// ---- An agent's computer, full screen. It borrows the review panel from the work board. ----
-let pcOf = null;
-async function openComputer(id, job, i) {
-  const w = job ? { job, i } : latestFor(id);
-  pcOf = id; $("#dash").hidden = true; $("#computer").hidden = false; $("#computer main").append($("#job"));
-  if (w) await open(w.job.id, w.i); else { jobId = undefined; await draw(); }
+// ---- Your laptop ----
+let page = "board", libFiles = [], libTopic = "", libQuery = "";
+const titles = { board: "Work board", library: "Library", team: "Team", plan: "Schedule", problems: "Problems", work: "" };
+/** Open the laptop on one of its pages. The review panel is shared with the agents' monitors. */
+async function openLaptop(to = "board") {
+  pcOf = null; $("#computer").hidden = true; $("#laptop").hidden = false; page = to;
+  if (to === "work") $("#page-work").append($("#job")); else jobId = undefined;
+  if (to === "library") await loadLibrary();
+  await draw(); if (to === "team") await drawDash();
 }
-function closeCovers() { $("#dash").hidden = true; if (pcOf) { pcOf = null; $("#computer").hidden = true; $("#board main").append($("#job")); } }
+async function loadLibrary() { libFiles = await (await fetch(`/api/library?q=${encodeURIComponent(libQuery)}`)).json(); }
+function drawLaptop() {
+  if ($("#laptop").hidden) return;
+  $("#lap-title").textContent = page === "work" ? state.jobs.find((j) => j.id === jobId)?.title ?? "Work" : titles[page];
+  $("#lap-back").hidden = page !== "work";
+  put($("#lap-face"), face("me", 0, "small"));
+  const bad = state.problems.filter((p) => p.level === "problem").length, review = state.jobs.filter((j) => !j.running && j.steps.at(-1).status === "done").length;
+  for (const b of document.querySelectorAll("#laptop [data-page]")) { b.setAttribute("aria-current", b.dataset.page === (page === "work" ? "board" : page)); b.dataset.count = { problems: bad, board: review }[b.dataset.page] || ""; }
+  $("#page").hidden = !["board", "team", "problems"].includes(page); $("#page-library").hidden = page !== "library"; $("#page-plan").hidden = page !== "plan"; $("#page-work").hidden = page !== "work";
+  if (page === "board") put($("#page"), boardView(state, { face, done, doneJob }));
+  else if (page === "problems") put($("#page"), problemsView(state.problems, state, face));
+  else if (page === "library") put($("#lib"), libraryView(libFiles, libTopic, libQuery));
+}
+
+// ---- An agent's computer: their own work in a monitor ----
+let pcOf = null, pcBox = "all";
+async function openComputer(id, job, i) {
+  if (id === "l1") return openLaptop("library");
+  pcOf = id; pcBox = "all"; $("#laptop").hidden = true; $("#computer").hidden = false; $("#pc-work").append($("#job"));
+  if (job) await open(job.id, i); else { jobId = undefined; await draw(); }
+}
+function closeCovers() { pcOf = null; $("#laptop").hidden = $("#computer").hidden = true; }
+const boxes = { all: ["All work", "inbox", () => true], now: ["Working on", "clock", (s) => ["working", "waiting"].includes(s.status)], ready: ["Ready for you", "eye", (s) => s.status === "done"], good: ["Approved", "star", (s) => s.status === "approved"], back: ["Sent back", "retry", (s) => s.feedback.length > 0], help: ["Needs help", "warn", (s) => s.status === "failed"] };
 function drawComputer() {
   if (!pcOf) return;
   if (!nameOf(pcOf)) return closeCovers();
-  const files = state.jobs.flatMap((job) => job.steps.map((step, i) => ({ job, step, i })).filter((x) => x.step.agentId === pcOf)), live = files.find((x) => x.step.status === "working");
-  $("#pc-name").textContent = `${nameOf(pcOf)}'s computer`;
-  put($("#pc-face"), face(pcOf, live ? doneJob(live.job) : 0, live ? "working" : ""));
-  $("#pc-talk").textContent = `Talk to ${nameOf(pcOf)}`;
-  $("#pc-now").textContent = live ? `Working now: ${live.step.progress || live.step.title}, ${live.job.title}` : "Not working on anything right now";
-  put($("#pc-files"), files.map((x) => `<button data-pc="${esc(`${x.job.id}/${x.i}`)}" aria-current="${x.job.id === jobId && x.i === stepIndex}"><i class="file ${x.job.kind} ${x.step.status}" aria-hidden="true">${{ paper: "PDF", resume: "CV", news: "AI", custom: "TXT" }[x.job.kind]}</i>${esc(x.step.title)}<small>${esc(x.job.title)}</small><small>${esc(stepState(x.step))}</small></button>`).join("") || '<p class="hint">No work here yet.</p>');
+  const files = state.jobs.flatMap((job) => job.steps.map((step, i) => ({ job, step, i })).filter((x) => x.step.agentId === pcOf)), live = files.find((x) => x.step.status === "working"), show = files.filter((x) => boxes[pcBox][2](x.step));
+  $("#pc-name").textContent = nameOf(pcOf); dress($("#pc-talk"), "chat", `Talk to ${nameOf(pcOf)}`);
+  put($("#pc-face"), face(pcOf, live ? doneJob(live.job) : 0, `small ${live ? "working" : ""}`));
+  $("#pc-now").textContent = live ? `Working now: ${live.step.progress || live.step.title}` : "Free at the moment";
+  $("#pc-title").textContent = jobId ? state.jobs.find((j) => j.id === jobId)?.title ?? "" : boxes[pcBox][0]; $("#pc-back").hidden = !jobId;
+  $("#pc-work").hidden = !jobId; $("#computer .split").hidden = Boolean(jobId);
+  put($("#pc-boxes"), Object.entries(boxes).map(([k, [name, ic, test]]) => { const n = files.filter((x) => test(x.step)).length; return `<button data-box="${k}" aria-current="${k === pcBox}">${icon(ic)}<span>${name}</span>${n ? `<b>${n}</b>` : ""}</button>`; }).join(""));
+  put($("#pc-files"), show.map((x) => `<button class="mail" data-pc="${esc(`${x.job.id}/${x.i}`)}">${picture(x.job.kind)}<span><b>${esc(x.step.title)}</b><small>${esc(x.job.title)}</small></span><span class="meta"><small>${ago(x.step.doneAt ?? x.job.createdAt)}</small><em class="${x.step.status}">${esc(stepState(x.step))}</em></span></button>`).join("") || `<div class="nothing">${icon("cup")}<small>Nothing here</small></div>`);
+  put($("#pc-side"), dayCards(files));
 }
 
 // ---- Faces and progress rings ----
 let faces = [];
 /** A face with a ring around it. "p" is how much is finished, from 0 to 100. */
 function face(id, p, mood = "", key = "") {
-  const a = state.agents.find((x) => x.id === id), src = a && faces[a.look];
+  const a = id === "me" ? { look: 5, name: "You" } : id === "pa" ? state.assistant : state.agents.find((x) => x.id === id), src = a && faces[a.look];
   return `<span class="face ${mood}" style="--p:${p ?? 0}" ${key ? `data-ring="${key}"` : ""}>${src ? `<img src="${src}" alt="">` : `<b>${esc(a?.name[0] ?? "?")}</b>`}</span>`;
 }
 /** Real progress of one step: "Reading page 4 of 10" is 30 percent. */
@@ -115,6 +156,8 @@ function done(s) {
   const m = s.status === "working" && s.progress?.match(/(\d+) of (\d+)/);
   return m ? Math.round(((m[1] - 1) / m[2]) * 100) : 0;
 }
+/** Choose a person by their face. */
+const facePicker = (name, chosen, me) => [...(me ? [{ id: "me", name: "You" }] : []), ...core()].map((a) => `<label><input type="radio" name="${name}" value="${esc(a.id)}" ${a.id === chosen ? "checked" : ""}><span>${face(a.id, 0)}${esc(a.name)}</span></label>`).join("");
 const doneJob = (j) => Math.round(j.steps.reduce((sum, s) => sum + done(s), 0) / j.steps.length);
 const icons = { done: "✓", approved: "★", appreciated: "♥", sentBack: "↺", tooMuch: "!", failed: "✕" };
 
@@ -124,20 +167,21 @@ const results = { done: "Finished", failed: "Failed", tooMuch: "Said it was too 
 const time = (s) => s === undefined ? "None yet" : s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 const when = (at) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 async function drawDash() {
-  if ($("#dash").hidden || $("#dash details")?.open) return; // leave the numbers in peace while you read them
+  if ($("#laptop").hidden || page !== "team" || $("#page details")?.open || $("#page").matches(":focus-within")) return; // leave the numbers in peace while you read them
   const team = await (await fetch("/api/team")).json();
-  $("#dash-since").textContent = team.since ? `Counted from real work since ${when(team.since)}` : "Numbers appear after the first finished task";
+  if (page !== "team") return;
   const name = (id) => esc(nameOf(id)), top = (list) => Math.max(1, ...list);
-  const bars = (title, value, label) => { const max = top(team.agents.map((a) => value(a) ?? 0)); return `<figure><figcaption>${title}</figcaption>${team.agents.map((a) => `<div class="bar" data-tip="${name(a.id)}: ${label(a)}">${face(a.id, 0, "tiny")}<i><u style="width:${((value(a) ?? 0) / max) * 100}%"></u></i><span>${label(a)}</span></div>`).join("")}</figure>`; };
+  const bars = (title, value, label) => { const list = team.agents.filter((a) => value(a)), max = top(list.map((a) => value(a) ?? 0)); return `<figure><figcaption>${title}</figcaption>${list.map((a) => `<div class="bar" data-tip="${name(a.id)}: ${label(a)}">${face(a.id, 0, "tiny")}<i><u style="width:${((value(a) ?? 0) / max) * 100}%"></u></i><span>${label(a)}</span></div>`).join("") || `<p class="hint">Numbers appear after the first finished task.</p>`}</figure>`; };
   const maxDay = top(team.days.map((d) => d.finished)), dayName = (d) => new Date(`${d}T12:00`).toLocaleDateString("en-US", { weekday: "short" });
-  put($("#dash-body"), `<div class="cards">${team.agents.map((a) => {
+  const groups = [["", "Team office"], ...Object.entries(state.rooms)];
+  put($("#page"), `<p class="hint">${team.since ? `Counted from real work since ${when(team.since)}` : ""}</p>${groups.map(([room, label]) => `<h2>${esc(label)}</h2><div class="cards">${team.agents.filter((a) => (a.room ?? "") === room).map((a) => {
       const live = latestFor(a.id), working = live?.live;
       return `<article class="card ${a.now.state}">${face(a.id, working ? doneJob(live.job) : 0, `big ${a.now.state}`)}
         <h3>${name(a.id)}</h3><span class="now ${a.now.state}">${nowNames[a.now.state]}</span>
         <p title="${esc(a.now.text)}">${esc(working ? `${live.step.progress || live.step.title}` : a.verdict)}</p>
         <div class="marks">${[["done", a.finished, "Finished"], ["approved", a.approved, "Approved"], ["appreciated", a.appreciated, "Well done"], ["sentBack", a.sentBack, "Sent back"], ["failed", a.failed, "Failed"]].map(([k, n, t]) => `<span class="mark ${k} ${n ? "" : "none"}" data-tip="${t}: ${n}"><i aria-hidden="true">${icons[k]}</i><b>${n}</b><small>${t}</small></span>`).join("")}</div>
-        <button data-computer="${esc(a.id)}">Open computer</button></article>`;
-    }).join("")}</div>
+        <span class="actions"><button class="pic" data-computer="${esc(a.id)}" aria-label="Open computer" data-tip="Open computer">${icon("computer")}</button>${!room && team.agents.filter((x) => !x.room).length > 1 && !state.agents.find((x) => x.id === a.id)?.busy ? `<button class="pic" data-remove="${esc(a.id)}" aria-label="Remove ${name(a.id)}" data-tip="Remove ${name(a.id)}">${icon("leave")}</button>` : ""}</span></article>`;
+    }).join("")}${!room && core().length < state.maxAgents ? `<button class="card add" id="add-agent">${icon("people")}<b>Add an agent</b></button>` : ""}</div>`).join("")}
     <div class="charts">${bars("Tasks finished", (a) => a.finished, (a) => a.finished)}${bars("Average time for a task", (a) => a.averageSeconds, (a) => time(a.averageSeconds))}
       <figure><figcaption>Finished in the last 7 days</figcaption><div class="days">${team.days.map((d) => `<div data-tip="${dayName(d.day)}: ${d.finished}"><b>${d.finished || ""}</b><i style="height:${(d.finished / maxDay) * 100}px"></i><small>${dayName(d.day)}</small></div>`).join("")}</div></figure></div>
     <div><h2>Latest activity</h2><div class="feed">${team.recent.map((w) => `<div>${face(w.agentId, 0, "tiny")}<i class="${w.result}" aria-hidden="true">${icons[w.result]}</i><p>${results[w.result]}<small>${esc(w.title)}</small></p></div>`).join("") || "<p>Nothing yet.</p>"}</div></div>
@@ -151,11 +195,29 @@ function sitOrStand() {
   const result = office?.sit();
   if (result === "far") toast("Walk closer to a free chair, then sit down.");
   else if (result === "stage") toast("End your presentation first.");
-  $("#sit").textContent = office?.sitting ? "Stand up" : "Sit down";
+  drawSit();
 }
-function changeView() { $("#view").textContent = office?.toggleView() ? "Look through my eyes" : "See myself"; }
+const drawSit = () => dress($("#sit"), office?.sitting ? "body" : "chair", office?.sitting ? "Stand up" : "Sit down");
+function changeView() { const seen = office?.toggleView(); dress($("#view"), seen ? "eye" : "body", seen ? "Look through my eyes" : "See myself"); }
+/** Shake hands. */
+async function shake(id) { if (office && !office.greet(id, "shake")) return toast(`${nameOf(id)} is walking. Try again in a moment.`); await post("/api/shake", { agentId: id }); }
 
-let slides = [], slideAt = 0;
+// ---- Your office: call people in, give them work, let them go ----
+let hereRoom = "";
+async function callIn(ids, on) { if (on && state.agents.filter((a) => office?.isCalled(a.id)).length + ids.length > (office?.guestSeats ?? 9)) throw new Error("Your office is full. Let someone go first."); for (const id of ids) office?.call(id, on); if (!on && ids.includes(talkTo)) endTalk(); await post("/api/call", { ids, on }); }
+function drawRoom() {
+  const open = entered && office && hereRoom === "mine" && !state.meeting;
+  $("#room").hidden = !open;
+  if (!open) return;
+  const away = core().filter((a) => !office.isCalled(a.id)), others = state.agents.filter((a) => a.room), pic = (attrs, name, label, cls = "") => `<button class="pic ${cls}" ${attrs} aria-label="${esc(label)}" data-tip="${esc(label)}">${icon(name)}</button>`;
+  put($("#room"), core().map((a) => {
+    const live = latestFor(a.id), called = office.isCalled(a.id), here = office.isHere(a.id);
+    return `<div class="guest ${here ? "here" : called ? "coming" : ""}">${face(a.id, live?.live ? doneJob(live.job) : 0, live?.live ? "working" : "")}<b>${esc(a.name)}</b><small>${here ? "Here" : called ? "Coming" : live?.live ? "Working" : ""}</small>
+      <div>${called ? pic(`data-release="${esc(a.id)}"`, "leave", `Let ${a.name} go`) : pic(`data-call="${esc(a.id)}"`, "call", `Call ${a.name}`, "primary")}${pic(`data-task="${esc(a.id)}"`, "task", `Give ${a.name} work`)}</div></div>`;
+  }).join("") + (away.length > 1 ? `<button class="primary" id="call-all">${icon("call")} Everyone</button>` : away.length === 0 && core().length > 1 ? `<button id="release-all">${icon("leave")} Everyone</button>` : "") + `<div class="others">${others.map((a) => { const on = office.isCalled(a.id), label = on ? `Let ${a.name} go` : `Call ${a.name}, ${state.rooms[a.room]}`; return `<button class="${on ? "here" : ""}" data-${on ? "release" : "call"}="${esc(a.id)}" aria-label="${esc(label)}" data-tip="${esc(label)}">${face(a.id, 0, "tiny")}</button>`; }).join("")}</div>`);
+}
+
+let slides = [], slideAt = 0, presenter = null; // presenter: the agent who presents, or null when it is you
 /** Turn text with headings into slides that fit the screen. */
 function toSlides(source, title) {
   const plain = (t) => t.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim();
@@ -177,25 +239,56 @@ function toSlides(source, title) {
   return out.slice(0, 40);
 }
 async function goSlide(i) {
+  if (presenter) hush();
   slideAt = Math.max(0, Math.min(slides.length - 1, i));
-  const slide = slides[slideAt];
-  $("#slides").hidden = false; $("#me").hidden = true;
-  $("#slide-count").textContent = `Slide ${slideAt + 1} of ${slides.length}`;
+  const slide = slides[slideAt], by = presenter;
+  drawSlides();
+  office?.present({ ...slide, count: `${slideAt + 1} / ${slides.length}` }, by);
+  await post("/api/slide", { title: slide.title, text: slide.lines.join(" "), agentId: by, n: slideAt, total: slides.length });
+}
+function drawSlides() {
+  $("#slides").hidden = !slides.length; $("#me").hidden = Boolean(slides.length) || !office;
+  $("#slide-who").innerHTML = face(presenter ?? "me", 0, "tiny");
+  $("#slide-count").textContent = `${slideAt + 1} / ${slides.length}`;
   $("#slide-back").disabled = !slideAt; $("#slide-next").disabled = slideAt === slides.length - 1;
-  office?.present({ ...slide, count: `${slideAt + 1} / ${slides.length}` });
-  await post("/api/slide", { title: slide.title, text: slide.lines.join(" ") });
+}
+/** An agent walks to the screen, then talks through each slide. You can interrupt, go back, or stop. */
+async function agentPresents(id) {
+  office?.present({ ...slides[0], count: "" }, id); drawSlides();
+  if (!office || await office.onStage(id)) if (presenter === id && slides.length) await goSlide(0);
+}
+/** Called when an agent has finished saying a slide. */
+function slideSaid(line, cut) {
+  if (cut || line.slide === undefined || line.agentId !== presenter || line.slide !== slideAt) return;
+  setTimeout(attempt(async () => { if (line.agentId !== presenter || line.slide !== slideAt) return; if (slideAt < slides.length - 1) await goSlide(slideAt + 1); else await endSlides(); }), 700);
 }
 /** Afterwards, the team raises their hands with questions and comments. */
 async function endSlides(ask = true) {
   if (!slides.length) return;
-  slides = []; $("#slides").hidden = true; $("#me").hidden = false; office?.present(null);
-  if (ask && state.meeting) await sendWords("That was my presentation. Do you have a question or a comment?");
+  const by = presenter;
+  if (by) hush();
+  slides = []; presenter = null; drawSlides(); office?.present(null);
+  if (!ask || !state.meeting) return;
+  if (!by) return sendWords("That was my presentation. Do you have a question or a comment?");
+  for (const a of core()) if (a.id !== by) hands.add(a.id);
+  drawHands();
 }
-function openPresent() {
+function openPresent(who = "me") {
+  if (slides.length) return toast("End this presentation first.");
   const f = $("#present-form"); f.reset(); $(".error", f).textContent = "";
-  f.from.innerHTML = '<option value="">None</option>' + state.jobs.flatMap((j) => j.steps.filter((s) => ["done", "approved"].includes(s.status) && s.output.endsWith(".md")).map((s) => `<option value="${esc(`${j.id}/${s.output}`)}">${esc(`${s.title} (${j.title})`)}</option>`)).join("");
+  $("#present-who").innerHTML = `<legend class="sr">Who will present?</legend>${facePicker("who", who, true)}`;
+  if (who === "me") office?.present({ title: "Ready to present", lines: [], count: "" }); // your character walks up to the screen
+  syncPresent();
   $("#present-dialog").showModal();
 }
+/** You can present any finished work. An agent presents their own. */
+function syncPresent() {
+  const f = $("#present-form"), who = f.who.value, mine = who === "me";
+  const work = state.jobs.flatMap((j) => j.steps.filter((s) => ["done", "approved"].includes(s.status) && s.output.endsWith(".md") && (mine || s.agentId === who)).map((s) => ({ value: `${j.id}/${s.output}`, name: j.title, label: `${s.title} (${j.title})` })));
+  f.from.innerHTML = (mine ? '<option value="">None</option>' : work.length ? "" : '<option value="">No finished work yet</option>') + work.map((w) => `<option value="${esc(w.value)}" data-name="${esc(w.name)}">${esc(w.label)}</option>`).join("");
+  $("#own-slides").hidden = !mine; nameSlides(true);
+}
+function nameSlides(replace) { const f = $("#present-form"), name = f.from.selectedOptions[0]?.dataset.name ?? ""; if (replace || !f.elements.title.value) f.elements.title.value = name.slice(0, 90); }
 
 // ---- Notifications: finished work, questions and problems that wait for you ----
 let allNotices = false;
@@ -216,38 +309,40 @@ function notices() {
 const noticeFor = (id) => notices().find((n) => n.step.agentId === id);
 function drawNotices() {
   const list = notices().filter((n) => !hidden.has(n.key)), box = $("#notices");
-  box.hidden = !entered || !list.length;
+  box.hidden = !entered || !list.length; box.classList.toggle("all", allNotices);
   put(box, (allNotices ? list : list.slice(0, 1)).map((n, at) => {
-    const here = `data-notice="${esc(n.key)}"`, name = esc(n.step.agentName ?? "Your team"), there = nameOf(n.step.agentId);
-    const words = n.kind === "done" ? `finished ${esc(n.job.title.replace(/[.?!]+$/, ""))}. Ready for your review.` : `${n.kind === "question" ? "asks" : "has a problem"}: ${esc(n.step.error)}`;
-    return `<div class="notice ${n.kind === "done" ? "" : "ask"}"><p><b>${name}</b> ${words}</p>
-      ${n.kind === "question" ? `<button class="primary" ${here} data-do="light">Yes, do the lighter version</button>` : n.kind === "problem" ? `<button class="primary" ${here} data-do="retry">Retry</button>` : `<button class="primary" ${here} data-do="see">Review</button>`}
-      ${there ? `<button ${here} data-do="visit">Talk to ${esc(there)}</button>` : ""}<button ${here} data-do="hide">Later</button>
-      ${at === 0 && list.length > 1 ? `<button id="more-notices" aria-expanded="${allNotices}">${allNotices ? "Show less" : `${list.length - 1} more`}</button>` : ""}</div>`;
+    const here = `data-notice="${esc(n.key)}"`, name = esc(n.step.agentName ?? "Your team"), there = nameOf(n.step.agentId), good = n.kind === "done";
+    const pic = (what, name, label, cls = "") => `<button class="pic ${cls}" ${here} data-do="${what}" aria-label="${esc(label)}" data-tip="${esc(label)}">${icon(name)}</button>`;
+    return `<div class="notice ${good ? "" : "ask"}">${there ? face(n.step.agentId, good ? 100 : 40, `small ${good ? "" : "needs"}`) : ""}<i class="badge ${n.kind}" aria-hidden="true">${good ? "✓" : n.kind === "question" ? "?" : "!"}</i>
+      <p><span class="sr">${name} ${good ? "finished" : n.kind === "question" ? "asks" : "has a problem"}: </span>${good ? esc(n.job.title.replace(/[.?!]+$/, "")) : esc(n.step.error)}</p>
+      ${n.kind === "question" ? pic("light", "yes", "Yes, do the lighter version", "primary") : n.kind === "problem" ? pic("retry", "retry", "Try again", "primary") : pic("see", "eye", "Review the work", "primary")}
+      ${there ? pic("visit", "chat", `Talk to ${there}`) : ""}${pic("hide", "later", "Later")}
+      ${at === 0 && list.length > 1 ? `<button id="more-notices" aria-expanded="${allNotices}" aria-label="${allNotices ? "Show less" : `Show ${list.length - 1} more`}">${allNotices ? icon("up") : `+${list.length - 1}`}</button>` : ""}</div>`;
   }).join(""));
 }
 async function onNotice(key, what) {
   const n = notices().find((x) => x.key === key);
   if (!n) return;
   allNotices = false;
-  if (what === "see") { if (nameOf(n.step.agentId)) await openComputer(n.step.agentId, n.job, n.i); else { openBoard(); await open(n.job.id, n.i); } }
+  if (what === "see") { if (nameOf(n.step.agentId)) await openComputer(n.step.agentId, n.job, n.i); else await openWork(n.job.id, n.i); }
   else if (what === "visit") { office?.visit(n.step.agentId); startTalk(n.step.agentId); }
   else if (what === "hide") { hidden.add(key); localStorage.setItem("hidden-notices", JSON.stringify([...hidden].slice(-200))); drawNotices(); }
   else await post("/api/steps", { job: n.job.id, step: n.i, action: what });
 }
 
 // ---- Talking ----
-const nameOf = (id) => state.agents.find((a) => a.id === id)?.name ?? "";
+const nameOf = (id) => (id === "pa" ? state.assistant?.name : state.agents.find((a) => a.id === id)?.name) ?? "", lookOf = (id) => (id === "pa" ? state.assistant : state.agents.find((a) => a.id === id))?.look ?? 0;
 function hearNew() {
   const latest = state.speech.at(-1)?.id ?? 0;
   if (heard === null || !entered) { heard = latest; return; }
+  if (introAt >= 0) return; // after the introductions
   for (const line of state.speech.filter((l) => l.id > heard)) {
     // Nobody breaks into a meeting or your talk with someone else. The notification bar shows it instead.
     if (line.room === "notice" && (state.meeting || (talkTo && talkTo !== line.agentId))) continue;
     speak({
-      text: line.text, isFemale: office?.isFemale(line.agentId) ?? true, look: state.agents.find((a) => a.id === line.agentId)?.look ?? 0,
+      text: line.text, isFemale: office?.isFemale(line.agentId) ?? true, look: lookOf(line.agentId),
       onStart() { office?.thinking(null); office?.talking(line.agentId, true); $("#subtitle").innerHTML = `<b>${esc(nameOf(line.agentId))}:</b> ${esc(line.text)}`; $("#hint").hidden = true; },
-      onEnd() { office?.talking(line.agentId, false); $("#subtitle").textContent = ""; },
+      onEnd(cut) { office?.talking(line.agentId, false); $("#subtitle").textContent = ""; slideSaid(line, cut); },
     });
   }
   heard = Math.max(heard, latest);
@@ -267,26 +362,59 @@ async function allow(ids) {
   const quick = setInterval(refresh, 600);
   try { await Promise.all(ids.map((agentId) => post("/api/turn", { agentId }))); } finally { clearInterval(quick); }
 }
-async function praise(id) { office?.cheer(id); $("#subtitle").innerHTML = "<b>You:</b> Well done! I appreciate your work."; await post("/api/appreciate", { agentId: id }); }
+async function praise(id) { office?.greet(id, "pat"); office?.cheer(id); $("#subtitle").innerHTML = "<b>You:</b> Well done! I appreciate your work."; await post("/api/appreciate", { agentId: id }); }
 function startTalk(id) {
+  if (introAt >= 0) return;
+  if (state.meeting && !core().some((a) => a.id === id)) return toast("End the meeting first, then you can talk to them.");
   if (state.meeting) return hands.has(id) ? void attempt(allow)([id]) : toast(`Ask something first, then ${nameOf(id)} can raise a hand.`); talkTo = id; office?.select(id); office?.look(id); drawTalk(); if (!canListen) $("#talk").text.focus(); }
 $("#talk").text.addEventListener("input", (e) => hold(Boolean(e.target.value))); // typing is also your turn
 function endTalk() { talkTo = null; $("#talk").text.value = ""; hold(false); office?.select(null); setProposal(null); drawTalk(); }
 function drawTalk() {
   if (talkTo && !nameOf(talkTo)) talkTo = null;
-  $("#talk").hidden = !entered || !(talkTo || state.meeting);
-  $("#talk-to").textContent = talkTo ? `Talking to ${nameOf(talkTo)}` : "Talking to everyone";
+  $("#talk").hidden = !entered || !(talkTo || state.meeting || introAt >= 0);
+  const pa = talkTo === "pa"; $("#pa-day").hidden = $("#pa-bugs").hidden = !pa;
+  put($("#talk-to"), talkTo ? `${face(talkTo, 0, "small")}<span>${esc(nameOf(talkTo))}</span>` : `${icon("people")}<span>Everyone</span>`);
+  $("#talk-shake").hidden = !talkTo; $("#talk-task").hidden = !talkTo || pa || talkTo === "l1";
+  $("#talk-present").hidden = !talkTo || !state.jobs.some((j) => j.steps.some((s) => s.agentId === talkTo && ["done", "approved"].includes(s.status) && s.output.endsWith(".md")));
   $("#talk-end").hidden = !talkTo;
   $("#talk-praise").hidden = !talkTo; drawHands();
   $("#talk-work").hidden = !talkTo || !latestFor(talkTo);
-  $("#meeting-toggle").textContent = state.meeting ? "End the meeting" : "Call a meeting";
+  dress($("#meeting-toggle"), state.meeting ? "leave" : "people", state.meeting ? "End the meeting" : "Call a meeting"); $("#meeting-toggle").classList.toggle("on", state.meeting); drawRoom();
 }
 function setProposal(p) { proposal = p; $("#proposal").hidden = !p; if (p) $("#proposal p").textContent = p.redo ? `Should ${nameOf(p.agentId)} redo "${p.redo.title}" with this feedback? "${p.instructions}"` : `Should ${nameOf(p.agentId)} start this? "${p.instructions}"`; }
-async function acceptProposal() { const p = proposal; setProposal(null); if (p.redo) return void (await post("/api/steps", { job: p.redo.job, step: p.redo.step, action: "feedback", comment: p.instructions })); await post("/api/jobs", { kind: p.kind, agentId: p.agentId, instructions: p.instructions }); }
+async function acceptProposal() { const p = proposal; setProposal(null); if (p.redo) return void (await post("/api/steps", { job: p.redo.job, step: p.redo.step, action: "feedback", comment: p.instructions })); office?.call(p.agentId, false); await post("/api/jobs", { kind: p.kind, agentId: p.agentId, instructions: p.instructions }); }
+// ---- Introductions: everyone says who they are, then all walk to work ----
+let introAt = -1, introList = [];
+const startWork = /^((ok|okay|alright|please|now|so|everyone|everybody|team|guys|let'?s|and|then)[,.!]?\s+)*(get|go|start|star|back)\b.*\bwork(ing)?\b[\s.!]*(everyone|everybody|please|now|team)?[.!]*$/i;
+const helloOf = (a) => a.id === "pa" ? `Good day, and welcome. I'm ${a.name}, your personal assistant. I watch the whole project, tell you about problems, and give you a summary every day.`
+  : a.room ? `Hello, I'm ${a.name}, ${a.title.toLowerCase()} in the ${state.rooms[a.room]} room. ${a.specialty}` : `Hello, I'm ${a.name}. I'm a ${roleNames[a.role].toLowerCase()} in the team office. ${a.specialty || { researcher: "I read and collect information.", reviewer: "I check the work and find problems.", planner: "I explain things and make plans." }[a.role]}`;
+function startIntro() {
+  office?.gather(); introList = [{ ...state.assistant }, ...state.agents]; $("#intro").hidden = false; $("#me").hidden = true;
+  put($("#intro-faces"), introList.map((a) => `<span data-who="${esc(a.id)}">${face(a.id, 0, "small")}</span>`).join(""));
+  introduce(0); drawTalk();
+}
+function introduce(i) {
+  if (i >= introList.length) return everyoneToWork();
+  introAt = i; hush();
+  const a = introList[i];
+  document.querySelectorAll("#intro-faces [data-who]").forEach((el, n) => { el.className = n === i ? "on" : n < i ? "said" : ""; });
+  speak({ text: helloOf(a), isFemale: office?.isFemale(a.id) ?? true, look: a.look,
+    onStart() { office?.speaker(a.id); office?.talking(a.id, true); $("#subtitle").innerHTML = `<b>${esc(a.name)}${a.room ? `, ${esc(state.rooms[a.room])}` : ""}:</b> ${esc(helloOf(a))}`; },
+    onEnd(cut) { office?.talking(a.id, false); $("#subtitle").textContent = ""; if (!cut && introAt === i) setTimeout(() => { if (introAt === i) introduce(i + 1); }, 250); } });
+}
+/** Everybody walks to their own desk. After the introductions you walk along. */
+async function everyoneToWork(words = "") {
+  const first = introAt >= 0; introAt = -1; hush(); $("#intro").hidden = true; $("#talk").text.value = "";
+  if (state.meeting) { await endSlides(false); await post("/api/meeting", { action: "end" }); }
+  endTalk(); $("#me").hidden = !office; office?.toWork(first); drawTalk(); drawNotices();
+  if (words) { $("#subtitle").innerHTML = `<b>You:</b> ${esc(words)}`; setTimeout(() => { if (!speaking()) $("#subtitle").textContent = ""; }, 3500); }
+}
 let turnId = 0;
 async function sendWords(words) {
   if (!words.trim()) return;
   hush();
+  if (startWork.test(words.trim()) && words.trim().split(/\s+/).length < 9) return everyoneToWork(words);
+  if (introAt >= 0) { $("#talk").text.value = ""; toast("Say \"get started to work\" and everyone goes to their desks."); return introduce(introAt); }
   const yes = /^(yes|yeah|yep|ok|okay|sure|go ahead|please do|start)\b/i.test(words.trim()), about = talkTo ? noticeFor(talkTo) : undefined;
   const settled = async (action) => { $("#subtitle").innerHTML = `<b>You:</b> ${esc(words)}`; await post("/api/said", { text: words, agentId: talkTo }); await action(); };
   if (proposal && yes) return settled(acceptProposal);
@@ -318,42 +446,45 @@ async function openHistory() {
   $("#history-dialog").showModal();
   $("#history-lines").scrollTop = 1e9;
 }
-function openBoard(on = true) { $("#board").hidden = !on; }
+/** Open one piece of work on your laptop. */
+async function openWork(id, step) { await openLaptop("work"); await open(id, step); }
 
 async function drawJob() {
   const job = state.jobs.find((j) => j.id === jobId);
   const box = $("#job");
   if (!job) {
     shown = "";
-    put(box, "<h2>No work open</h2><p>Give your agents a paper, a resume or any text, or make today's news report. Their results appear here for you to review.</p>");
+    put(box, "<h2>This work is gone</h2>");
     return;
   }
   const step = job.steps[stepIndex] ?? job.steps[0];
   const { draft, progress, ...stable } = step;
-  const key = JSON.stringify([job.id, stepIndex, stable, job.running, job.email, state.emailReady, job.steps.map((s) => s.status)]);
+  const key = JSON.stringify([job.id, stepIndex, stable, job.running, job.email, state.emailReady, job.steps.map((s) => s.status), job.log?.length]);
   if (key !== shown) {
     shown = key;
     const finished = ["done", "approved"].includes(step.status);
-    const isReport = step.output === "report.md" && finished;
+    const isReport = step.output === "report.md" && finished, table = finished && { "papers.md": "papers.csv", "abstracts.md": "abstracts.csv" }[step.output], canEmail = isReport && (job.kind === "news" || step.status === "approved");
     const fileUrl = (name) => `/api/file?job=${job.id}&name=${name}`;
     const body = finished && !isReport ? await (await fetch(fileUrl(step.output))).text() : "";
     if (shown !== key) return;
     const typed = $("#feedback textarea")?.value ?? "";
     box.dataset.html = "";
-    box.innerHTML = `<div class="jobhead"><h2>${esc(job.title)}</h2>${job.running ? "" : `<button data-act="delete">Delete</button>`}</div>
+    box.innerHTML = `<div class="jobhead">${picture(job.kind)}<div><b>${kinds[job.kind][0]}</b><small>${esc(jobState(job))}, started ${when(job.createdAt)}</small></div>${job.running ? "" : `<button data-act="delete">Delete</button>`}</div>
       ${job.email ? `<p class="note">${esc(job.email)}</p>` : ""}
-      <div class="steps">${job.steps.map((s, i) => `<button data-step="${i}" class="${s.status}" aria-pressed="${s === step}">${face(s.agentId, done(s), s.status, `s${i}`)}<b>${esc(s.title)}</b><small>${esc(s.agentName ? `${s.agentName}: ` : "")}<span data-state="${i}">${esc(stepState(s))}</span></small></button>`).join("")}</div>
+      <div class="steps flow">${job.steps.map((s, i) => `<button data-step="${i}" class="${s.status}" aria-pressed="${s === step}">${face(s.agentId, done(s), s.status, `s${i}`)}<b>${esc(s.title)}</b><small>${esc(s.agentName ? `${s.agentName}: ` : "")}<span data-state="${i}">${esc(stepState(s))}</span></small></button>`).join("")}</div>
       ${step.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("")}
       ${step.error ? `<p class="error">${esc(step.error)}</p><p class="actions">${step.tooMuch ? `<button data-act="light" class="primary">Yes, do the lighter version</button>` : `<button data-act="retry" class="primary">Retry</button>`}</p>` : ""}
-      ${isReport ? `<div class="actions" style="margin-bottom:12px"><a href="${fileUrl("report.pdf")}" target="_blank">Open the PDF</a><a href="${fileUrl("report.md")}" target="_blank">Open the text version</a></div><iframe src="${fileUrl("report.pdf")}" title="News report"></iframe>` : ""}
+      ${isReport ? `<div class="actions" style="margin-bottom:12px"><a href="${fileUrl("report.pdf")}" target="_blank">Open the PDF</a><a href="${fileUrl("report.md")}" target="_blank">Open the text version</a></div><iframe src="${fileUrl("report.pdf")}" title="Report"></iframe>` : ""}
+      ${table ? `<p class="actions" style="margin-bottom:12px"><a class="button" href="${fileUrl(table)}" download="${table}">Download the table</a><span class="hint">It opens in Google Sheets and Excel.</span></p>` : ""}
       ${body ? `<div class="doc">${markdown(body)}</div>` : ""}
       ${step.status === "working" ? `<p class="draft"></p>` : ""}
       ${finished && !job.running ? `<form id="feedback">
         ${step.automatic ? "" : `<label>Your feedback<textarea rows="3" placeholder="Make it shorter and explain the method more"></textarea></label>`}
         <div class="actions">${step.automatic ? "" : `<button class="primary">Send back with feedback</button>`}
         ${step.status === "done" ? `<button type="button" data-act="approve">Approve</button>` : ""}
-        ${isReport ? `<button type="button" data-act="email">Email it to me</button>` : ""}</div>
-        ${stepIndex < job.steps.length - 1 && !step.automatic ? `<p class="hint">Sending it back also updates the steps after it.</p>` : ""}</form>` : ""}`;
+        ${canEmail ? `<button type="button" data-act="email">Email it to me</button>` : isReport ? `<span class="hint">After you approve it, you can email it.</span>` : ""}</div>
+        ${stepIndex < job.steps.length - 1 && !step.automatic ? `<p class="hint">Sending it back also updates the steps after it.</p>` : ""}</form>` : ""}
+      ${job.log?.length ? `<details class="log"><summary>What happened</summary>${job.log.map((l) => `<p><small>${when(l.at)}</small> ${esc(l.text)}</p>`).join("")}</details>` : ""}`;
     const area = $("#feedback textarea");
     if (area && box.dataset.for === `${job.id}/${stepIndex}`) area.value = typed;
     box.dataset.for = `${job.id}/${stepIndex}`;
@@ -364,15 +495,14 @@ async function drawJob() {
 
 async function draw() {
   $("#ai").textContent = `AI: ${state.ai.model} (${state.ai.provider === "claude" ? "Claude, online" : "on this computer"})`;
+  state.boards = roomBoards();
   office?.update(state, screenFor);
-  $("#sit").textContent = office?.sitting ? "Stand up" : "Sit down";
-  drawTeam(); drawTalk(); drawNotices(); hearNew();
-  put($("#jobs"), state.jobs.map((j) => `<button data-job="${j.id}" aria-current="${j.id === jobId}">${esc(j.title)}<small>${esc(jobState(j))}</small></button>`).join("") || '<p class="hint">Nothing here yet.</p>');
+  drawSit(); drawTalk(); drawNotices(); hearNew();
   const news = $("#news");
-  if (!news.contains(document.activeElement)) { news.enabled.checked = state.news.enabled; news.time.value = state.news.time; }
+  if (!news.contains(document.activeElement)) { news.enabled.checked = state.news.enabled; news.time.value = state.news.time; const w = state.news.weekly; news.weekly.checked = Boolean(w?.enabled); news.day.value = w?.day ?? 1; news.topics.value = w?.topics ?? ""; news.sites.value = w?.sites ?? ""; news.daily.checked = state.daily.enabled; news.dailyTime.value = state.daily.time; }
   $("#news-hint").textContent = state.emailReady ? "Emailed to you when it is ready." : "Saved here only. Email is not set up yet.";
-  drawComputer();
-  await drawJob();
+  drawLaptop(); drawComputer();
+  if (jobId) await drawJob();
 }
 let refreshing;
 const refresh = () => (refreshing ??= load().finally(() => { refreshing = undefined; }));
@@ -393,14 +523,29 @@ document.addEventListener("click", attempt(async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const d = b.dataset;
-  if (d.job) await open(d.job);
+  if (d.job) await openWork(d.job);
+  else if (d.page) await openLaptop(d.page);
+  else if (d.new) openJobDialog(undefined, d.new);
+  else if (d.box) { pcBox = d.box; jobId = undefined; await draw(); }
+  else if (d.read) { const [id, i] = d.read.split("/"); await openWork(id, Number(i)); }
+  else if (d.fix) { const [id, i] = d.fix.split("/"); await post("/api/steps", { job: id, step: Number(i), action: "retry" }); }
+  else if (d.copy) { await navigator.clipboard.writeText(d.copy); toast("Copied. Paste it to an AI helper."); }
+  else if (d.solved) await post("/api/solved", { key: d.solved });
+  else if ("topic" in d) { libTopic = d.topic; drawLaptop(); }
+  else if (b.id === "lap-back") await openLaptop("board");
+  else if (b.id === "pc-back") { jobId = undefined; await draw(); }
+  else if (b.id === "pa-open") { closeCovers(); if (state.meeting) throw new Error("End the meeting first, then you can talk to them."); if (introAt >= 0) await everyoneToWork(); office?.goTo("mine"); office?.visit("pa"); startTalk("pa"); }
+  else if (b.id === "pa-day") await sendWords("Please tell me about today.");
+  else if (b.id === "pa-bugs") await sendWords("Are there any problems?");
+  else if (b.id === "day-now") { closeCovers(); await post("/api/daily", { tell: true }); }
+  else if (b.id === "intro-next") introduce(introAt + 1);
+  else if (b.id === "intro-skip" || b.id === "intro-work") await everyoneToWork();
   else if (d.step) await open(jobId, Number(d.step));
-  else if (d.agent) await openComputer(d.agent);
   else if (d.remove) { if (confirm("Remove this agent? Their finished work stays.")) await post("/api/agents/remove", { id: d.remove }); }
   else if ("close" in d) b.closest("dialog").close();
   else if (b.id === "add-agent") { $("#agent-form").reset(); $("#agent-form .error").textContent = ""; $("#agent-dialog").showModal(); }
   else if (b.id === "new-job") openJobDialog();
-  else if (b.id === "news-now") await open((await post("/api/jobs", { kind: "news" })).id);
+  else if (b.id === "news-now") await openWork((await post("/api/jobs", { kind: "news" })).id);
   else if (d.act === "approve") await post("/api/steps", { job: jobId, step: stepIndex, action: "approve" });
   else if (d.act === "light") await post("/api/steps", { job: jobId, step: stepIndex, action: "light" });
   else if (d.notice) await onNotice(d.notice, d.do);
@@ -409,6 +554,14 @@ document.addEventListener("click", attempt(async (e) => {
   else if (b.id === "sit") sitOrStand();
   else if (b.id === "view") changeView();
   else if (b.id === "present-open") openPresent();
+  else if (b.id === "talk-present") { const id = talkTo; endTalk(); openPresent(id); }
+  else if (b.id === "talk-shake") await shake(talkTo);
+  else if (b.id === "talk-task") openJobDialog(talkTo);
+  else if (d.call) await callIn([d.call], true);
+  else if (d.release) await callIn([d.release], false);
+  else if (d.task) openJobDialog(d.task);
+  else if (b.id === "call-all") await callIn(core().filter((a) => !office.isCalled(a.id)).map((a) => a.id), true);
+  else if (b.id === "release-all") await callIn(state.agents.map((a) => a.id), false);
   else if (b.id === "slide-next") await goSlide(slideAt + 1);
   else if (b.id === "slide-back") await goSlide(slideAt - 1);
   else if (b.id === "slide-end") await endSlides();
@@ -417,27 +570,29 @@ document.addEventListener("click", attempt(async (e) => {
   else if (b.id === "talk-praise") await praise(talkTo);
   else if (d.computer) await openComputer(d.computer);
   else if (d.pc) { const [id, i] = d.pc.split("/"); await open(id, Number(i)); }
-  else if (b.id === "pc-talk") { const id = pcOf; closeCovers(); openBoard(false); office?.visit(id); startTalk(id); }
-  else if (b.id === "dash-open") { $("#dash").hidden = false; await drawDash(); }
+  else if (b.id === "pc-talk") { const id = pcOf; closeCovers(); office?.visit(id); startTalk(id); }
   else if ("closeCover" in d) closeCovers();
   else if (d.room) { if (slides.length) await endSlides(false); office?.goTo(d.room); }
-  else if (b.id === "enter") { entered = true; $("#welcome").remove(); $("#me").hidden = !office; office?.goTo("entrance"); drawTalk(); drawNotices(); speak({ text: "Good day, and welcome to the office.", isFemale: true, look: 0, onStart() { $("#subtitle").textContent = "Good day, and welcome to the office."; }, onEnd() { $("#subtitle").textContent = ""; } }); }
-  else if (b.id === "board-open") openBoard();
+  else if (b.id === "enter" || b.id === "enter-quick") {
+    entered = true; $("#welcome").remove(); $("#me").hidden = !office; drawNotices();
+    if (b.id === "enter" && office && !state.meeting) startIntro(); else { office?.goTo("entrance"); drawTalk(); }
+  }
+  else if (b.id === "board-open") await openLaptop();
   else if (b.id === "history-open") await openHistory();
-  else if (b.id === "board-close") openBoard(false);
-  else if (b.id === "mute") { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); b.textContent = on ? "Turn voices on" : "Mute voices"; setMuted(on); }
+  else if (b.id === "mute") { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); dress(b, on ? "silent" : "sound", on ? "Turn voices on" : "Mute voices"); setMuted(on); }
   else if (b.id === "meeting-toggle") {
-    const starting = !state.meeting; endTalk(); await endSlides(false);
+    if (introAt >= 0) await everyoneToWork();
+    const starting = !state.meeting; endTalk(); await endSlides(false); for (const a of state.agents) office?.call(a.id, false);
     const { id } = await post("/api/meeting", { action: starting ? "start" : "end" });
-    if (starting) office?.goTo("meeting"); else if (id) toast("Meeting notes are being written. Find them on the work board.");
+    if (starting) office?.goTo("meeting"); else if (id) toast("Meeting notes are being written. Find them on your laptop.");
   }
   else if (b.id === "talk-end") endTalk();
   else if (b.id === "proposal-yes") await acceptProposal();
   else if (b.id === "proposal-no") setProposal(null);
   else if (b.id === "mic") {
     if (!canListen) throw new Error("This browser has no voice input. Open the office in Google Chrome, or type instead.");
-    b.classList.add("on"); b.textContent = "Listening"; office?.youTalk(true);
-    listen({ onText: (t) => { $("#talk").text.value = t; $("#subtitle").innerHTML = `<b>You:</b> ${esc(t)}`; }, onError: toast, onStop() { office?.youTalk(false); b.classList.remove("on"); b.textContent = "Speak"; }, onFinal: attempt(async (t) => { $("#talk").text.value = ""; await sendWords(t); }) });
+    b.classList.add("on"); dress(b, "mic", "Listening"); office?.youTalk(true);
+    listen({ onText: (t) => { $("#talk").text.value = t; $("#subtitle").innerHTML = `<b>You:</b> ${esc(t)}`; }, onError: toast, onStop() { setTimeout(() => { if (introAt >= 0 && !speaking()) introduce(introAt); }, 500); office?.youTalk(false); b.classList.remove("on"); dress(b, "mic", "Speak"); }, onFinal: attempt(async (t) => { $("#talk").text.value = ""; await sendWords(t); }) });
   }
   else if (d.act === "retry") await post("/api/steps", { job: jobId, step: stepIndex, action: "retry" });
   else if (d.act === "email") { b.disabled = true; try { await post("/api/email", { job: jobId }); } finally { b.disabled = false; } }
@@ -452,20 +607,26 @@ document.addEventListener("submit", attempt(async (e) => {
 }));
 $("#news").addEventListener("change", attempt(async () => {
   const f = $("#news");
-  if (f.time.value) await post("/api/news", { enabled: f.enabled.checked, time: f.time.value });
+  if (f.time.value) await post("/api/news", { enabled: f.enabled.checked, time: f.time.value, weekly: { enabled: f.weekly.checked, day: Number(f.day.value), topics: f.topics.value, sites: f.sites.value } });
+  if (f.dailyTime.value) await post("/api/daily", { enabled: f.daily.checked, time: f.dailyTime.value });
 }));
 $("#news").addEventListener("submit", (e) => e.preventDefault());
+let searching;
+$("#lib-q").addEventListener("input", (e) => { clearTimeout(searching); searching = setTimeout(attempt(async () => { libQuery = e.target.value.trim(); await loadLibrary(); drawLaptop(); }), 300); });
 
 const jobForm = $("#job-form");
 function syncKind() {
   const kind = jobForm.kind.value;
-  jobForm.querySelectorAll("[data-for]").forEach((el) => (el.hidden = el.dataset.for !== kind));
-  $("#file-label").textContent = { paper: "The paper (PDF, .txt or .md)", resume: "Your resume (PDF, .txt or .md)", custom: "A file, if needed (PDF, .txt or .md)" }[kind];
+  jobForm.querySelectorAll("[data-for]").forEach((el) => (el.hidden = !el.dataset.for.split(" ").includes(kind)));
+  $("#file-label").textContent = { document: "The document (PDF)", research: "A paper of your own to include (PDF, optional)", paper: "The paper (PDF, .txt or .md)", resume: "Your resume (PDF, .txt or .md)", custom: "A file, if needed (PDF, .txt or .md)" }[kind] ?? "";
+  const staff = state.agents.filter((a) => a.room === kind); $("#job-team").innerHTML = staff.length ? `<div class="relay">${staff.map((a, i) => `${i ? icon("next") : ""}<span>${face(a.id, 0, "small")}<b>${esc(a.name)}</b><small>${esc(a.title)}</small></span>`).join("")}</div>` : "";
 }
-function openJobDialog() {
-  jobForm.reset();
+function openJobDialog(who, kind) {
+  const room = state.agents.find((a) => a.id === who)?.room;
+  $("#job-kind").innerHTML = `<legend class="sr">Type of work</legend>${Object.entries(kinds).map(([k, [name]]) => `<label><input type="radio" name="kind" value="${k}"><span>${picture(k)}${name}</span></label>`).join("")}`;
+  jobForm.reset(); jobForm.kind.value = kind ?? (room && room !== "library" ? room : who ? "custom" : "document"); if (room) who = undefined;
   $(".error", jobForm).textContent = "";
-  jobForm.agentId.innerHTML = state.agents.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}, ${roleNames[a.role]}</option>`).join("");
+  $("#job-who").innerHTML = `<legend>Who should do it?</legend>${facePicker("agentId", who ?? core()[0].id)}`;
   jobForm.from.innerHTML = '<option value="">None</option>' + state.jobs.flatMap((j) => j.steps.filter((s) => ["done", "approved"].includes(s.status)).map((s) => `<option value="${esc(`${j.id}/${s.output}`)}">${esc(`${s.agentName}: ${s.output} (${j.title})`)}</option>`)).join("");
   syncKind();
   $("#job-dialog").showModal();
@@ -484,19 +645,23 @@ onSubmit(jobForm, async () => {
   const f = jobForm, kind = f.kind.value, picked = f.file.files[0];
   const file = picked && { name: picked.name, data: await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1] ?? ""); r.onerror = () => no(new Error("Could not read that file.")); r.readAsDataURL(picked); }) };
   const [job, output] = f.from.value.split("/");
-  const { id } = await post("/api/jobs", { kind, file, pasted: f.pasted.value, jobText: f.jobText.value, instructions: f.instructions.value, agentId: f.agentId.value, from: kind === "custom" && job ? { job, output } : undefined });
-  await open(id);
+  const { id } = await post("/api/jobs", { kind, file, pasted: f.pasted.value, jobText: f.jobText.value, instructions: kind === "research" ? f.topic.value : f.instructions.value, topics: f.topics.value, sites: f.sites.value, days: Number(f.days.value), agentId: f.agentId.value, from: kind === "custom" && job ? { job, output } : undefined });
+  if (kind === "custom" && office?.isCalled(f.agentId.value)) { if (talkTo === f.agentId.value) endTalk(); office.call(f.agentId.value, false); } // back to the desk to start
+  if (pcOf || !$("#laptop").hidden) await openWork(id); else toast("The work has started. You can watch it on their screens.");
 });
 onSubmit($("#present-form"), async () => {
-  const f = $("#present-form"), [job, name] = f.from.value.split("/"), own = f.text.value.trim();
-  if (!own && !job) throw new Error("Choose finished work, or write your own slides.");
+  const f = $("#present-form"), who = f.who.value, [job, name] = f.from.value.split("/"), own = who === "me" && f.text.value.trim();
+  if (!own && !job) throw new Error(who === "me" ? "Choose finished work, or write your own slides." : `${nameOf(who)} has no finished work to present yet.`);
   const text = own || await (await fetch(`/api/file?job=${job}&name=${name}`)).text();
-  const made = toSlides(text, f.title.value.trim());
+  const made = toSlides(text, f.elements.title.value.trim());
   if (made.length < 2) throw new Error("There is nothing to show yet. Write at least one line.");
   if (!state.meeting) { endTalk(); await post("/api/meeting", { action: "start" }); }
-  slides = made; await goSlide(0);
+  for (const a of state.agents) office?.call(a.id, false);
+  office?.present(null); slideAt = 0; slides = made; presenter = who === "me" ? null : who;
+  if (presenter) void attempt(agentPresents)(presenter); else await goSlide(0);
 });
-$("#present-form").from.addEventListener("change", (e) => { const f = $("#present-form"); if (!f.title.value && e.target.value) f.title.value = e.target.selectedOptions[0].textContent.replace(/^.*?\(|\)$/g, ""); });
+$("#present-form").addEventListener("change", (e) => { if (e.target.name === "who") { syncPresent(); office?.present(e.target.value === "me" ? { title: "Ready to present", lines: [], count: "" } : null); } else if (e.target.name === "from") nameSlides(true); });
+$("#present-dialog").addEventListener("close", () => { if (!slides.length) office?.present(null); });
 onSubmit($("#agent-form"), () => { const f = $("#agent-form"); return post("/api/agents", { look: Number(f.look.value), name: f.elements.name.value, role: f.role.value, specialty: f.specialty.value }); });
 
 document.addEventListener("keydown", (e) => {
@@ -506,10 +671,12 @@ document.addEventListener("keydown", (e) => {
   else if (e.code === "KeyC") sitOrStand();
   else if (e.code === "KeyV") changeView();
   else if (e.code === "KeyE" && nearId) startTalk(nearId);
+  else if (e.code === "KeyH" && (talkTo ?? nearId)) void attempt(shake)(talkTo ?? nearId);
   else if (e.code === "KeyT" && !$("#talk").hidden) $("#mic").click();
-  else if (e.code === "Escape") { if (pcOf || !$("#dash").hidden) closeCovers(); else if (!$("#board").hidden) openBoard(false); else if (talkTo) endTalk(); }
+  else if (e.code === "Escape") { if (introAt >= 0) void everyoneToWork(); else if (pcOf || !$("#laptop").hidden) closeCovers(); else if (talkTo) endTalk(); }
 });
 let nearId = null;
+addEventListener("pointermove", (e) => { $("#tip").style.translate = `${Math.min(e.clientX + 16, innerWidth - 220)}px ${e.clientY + 18}px`; });
 try {
   const { createOffice, portraits } = await import("./office.js");
   setTimeout(() => { try { faces = portraits(); shown = ""; } catch (e) { console.warn("No portraits", e); } }, 1500);
@@ -517,13 +684,22 @@ try {
     onPerson: (id) => entered && startTalk(id),
     onPraise: attempt(async (id) => { if (entered) await praise(id); }),
     onScreen: attempt(async (id) => { if (entered) await openComputer(id); }),
-    onNear(id) { nearId = id; $("#hint").hidden = !entered || !id || Boolean(talkTo) || state?.meeting; if (id) $("#hint").textContent = `Press E to talk to ${nameOf(id)}`; },
+    onNear(id) { nearId = id; $("#hint").hidden = !entered || !id || introAt >= 0 || Boolean(talkTo) || state?.meeting; if (id) $("#hint").textContent = `E: talk to ${nameOf(id)}   H: shake hands`; },
+    onPresent: () => { if (entered) openPresent(); },
+    onLaptop: attempt(async () => { if (entered) await openLaptop(); }),
+    onLibrary: attempt(async () => { if (entered) setTimeout(attempt(() => openLaptop("library")), 5200); }),
+    onBoard: attempt(async (team) => { if (!entered) return; const job = state.jobs.find((j) => j.kind === team); if (job) await openWork(job.id); else openJobDialog(undefined, team); }),
+    onNote: toast,
+    onArrive(id) { drawRoom(); if (entered && hereRoom === "mine" && !talkTo && !state.meeting && state.agents.filter((a) => office.isCalled(a.id)).length === 1) startTalk(id); },
+    onRoom(room) { hereRoom = room; for (const b of document.querySelectorAll("[data-room]")) b.setAttribute("aria-current", b.dataset.room === room); if (state) drawRoom(); },
+    onHover(what) { const t = $("#tip"), [name, label] = { sit: ["chair", "Sit"], present: ["screen", "Present"], computer: ["computer", "See their work"], laptop: ["laptop", "Open your laptop"], library: ["book", "Take a book"], team: ["board", "See this room's work"], talk: ["chat", "Talk"], head: ["heart", "Double-click: well done"] }[what] ?? []; t.hidden = !name || !entered; if (name) t.innerHTML = `${icon(name)}${label}`; },
   });
   window.office = office;
 } catch (e) {
-  console.error(e); openBoard();
-  toast("3D is not available in this browser, so only the work board is shown.");
+  console.error(e); tellCrash(String(e.message ?? e)); void refresh().then(() => openLaptop());
+  toast("3D is not available in this browser, so only your laptop is shown.");
 }
 setTimeout(() => { if ($("#voice-note")) $("#voice-note").textContent = canListen && hasVoices() ? "Chrome sends your microphone audio to Google to turn it into text." : "Voices work best in Google Chrome. Here you can read and type instead."; }, 1200);
 
+setInterval(() => { for (const c of document.querySelectorAll(".clock")) c.textContent = new Date().toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); }, 1000);
 (async function loop() { await refresh(); setTimeout(loop, 1500); })();

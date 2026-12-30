@@ -10,85 +10,118 @@
 <body>
 <canvas id="scene" aria-label="3D office. Use the room buttons and the work board if you can't use a mouse."></canvas>
 <header>
-  <h1>agents.workspace</h1>
+  <h1><i data-icon="logo"></i>agents.workspace</h1>
   <nav aria-label="Rooms">
-    <button data-room="entrance">Entrance</button><button data-room="office">Office</button><button data-room="meeting">Meeting room</button><button data-room="rest">Break room</button>
+    <button data-room="entrance" data-icon="door">Entrance</button><button data-room="mine" data-icon="chair">My office</button><button data-room="office" data-icon="desk">Team office</button><button data-room="meeting" data-icon="screen">Meeting room</button><button data-room="rest" data-icon="cup">Cafe</button><button data-room="library" data-icon="book">Library</button><button data-room="research" data-icon="search">Research</button><button data-room="document" data-icon="file">Documents</button><button data-room="news" data-icon="globe">Newsroom</button>
   </nav>
-  <div class="actions"><button id="meeting-toggle">Call a meeting</button><button id="mute" aria-pressed="false">Mute voices</button><button id="dash-open">Dashboard</button><button id="history-open">History</button><button class="primary" id="board-open">Work board</button></div>
+  <div class="actions"><button id="meeting-toggle" data-icon="people">Call a meeting</button><button id="mute" aria-pressed="false" data-icon="sound">Mute voices</button><button id="history-open" data-icon="history">History</button><button id="pa-open" data-icon="helper">Talk to your assistant</button><button class="primary" id="board-open" data-icon="laptop">My laptop</button></div>
   <section id="notices" aria-label="Notifications" aria-live="polite" hidden></section>
 </header>
 <div id="hint" hidden></div>
+<div id="tip" hidden></div>
+<section id="room" hidden aria-label="Call your team to your office"></section>
 <div id="subtitle" role="log" aria-live="polite"></div>
 <form id="talk" hidden>
   <b id="talk-to"></b>
-  <button type="button" id="mic">Speak</button>
+  <button type="button" id="mic" data-icon="mic">Speak</button>
   <input name="text" autocomplete="off" aria-label="Your message" placeholder="or type here">
-  <button class="primary">Send</button>
-  <button type="button" id="talk-praise">Well done</button>
-  <button type="button" id="talk-work">See their work</button>
-  <button type="button" id="talk-end">Leave</button>
+  <button class="primary" data-icon="send">Send</button>
+  <button type="button" id="pa-day" data-icon="calendar">Tell me about today</button>
+  <button type="button" id="pa-bugs" data-icon="warn">Any problems?</button>
+  <button type="button" id="talk-shake" data-icon="shake">Shake hands</button>
+  <button type="button" id="talk-praise" data-icon="heart">Well done, with a pat on the head</button>
+  <button type="button" id="talk-task" data-icon="task">Give work</button>
+  <button type="button" id="talk-present" data-icon="screen">Let them present</button>
+  <button type="button" id="talk-work" data-icon="computer">See their work</button>
+  <button type="button" id="talk-end" data-icon="close">Leave</button>
 </form>
 <div id="proposal" hidden><p></p><div class="actions"><button class="primary" id="proposal-yes">Yes, start</button><button id="proposal-no">No</button></div></div>
-<div id="me" role="group" aria-label="Your character" hidden><button id="sit">Sit down</button><button id="present-open">Present</button><button id="view">Look through my eyes</button></div>
-<div id="slides" hidden role="group" aria-label="Your presentation"><button id="slide-back">Back</button><b id="slide-count"></b><button class="primary" id="slide-next">Next slide</button><button id="slide-end">End presentation</button></div>
+<div id="me" role="group" aria-label="Your character" hidden><button id="sit" data-icon="chair">Sit down</button><button id="present-open" data-icon="screen">Present</button><button id="view" data-icon="eye">Look through my eyes</button></div>
+<div id="slides" hidden role="group" aria-label="Your presentation"><span id="slide-who"></span><button id="slide-back" data-icon="back">Back</button><b id="slide-count"></b><button class="primary" id="slide-next" data-icon="next">Next slide</button><button id="slide-end" data-icon="close">End presentation</button></div>
 <div id="hands" hidden role="group" aria-label="Who may speak?"></div>
 <section id="welcome">
   <h2>Welcome to your office</h2>
-  <p>Walk with <b>W A S D</b> or the arrow keys. You can also point at the floor: an arrow shows the way, and a <b>double-click</b> walks you there. Turn the arrow with the <b>mouse wheel</b>, or with <b>Q</b> and <b>R</b>. Drag to look around. Press <b>C</b> near a chair to sit, and <b>V</b> to change the view. Click a person to talk, or click a screen to see their work. <b>Double-click someone's head</b> to say well done.</p>
-  <button class="primary" id="enter">Enter the office</button>
+  <ul class="keys">
+    <li><i data-icon="walk"></i><span><b>Double-click the floor</b> to walk, or use W A S D</span></li>
+    <li><i data-icon="turn"></i><span><b>Mouse wheel</b> turns the arrow. Drag to look around</span></li>
+    <li><i data-icon="chair"></i><span><b>Click a chair</b> to sit</span></li>
+    <li><i data-icon="screen"></i><span><b>Click the big screen</b> to present</span></li>
+    <li><i data-icon="chat"></i><span><b>Click a person</b> to talk</span></li>
+    <li><i data-icon="heart"></i><span><b>Double-click a head</b> to say well done</span></li>
+  </ul>
+  <button class="primary" id="enter">Meet your team</button>
+  <button id="enter-quick">Skip the introductions</button>
   <p class="hint" id="voice-note"></p>
 </section>
-<div id="board" hidden>
-<div class="boardhead"><h2>Work board</h2><p id="ai" class="hint"></p><button id="board-close">Close</button></div>
-<main>
-  <aside>
-    <button class="primary" id="new-job">Give new work</button>
-    <form id="news">
-      <h2>Daily AI news</h2>
-      <label class="check"><input type="checkbox" name="enabled"> Every day at <input type="time" name="time" required aria-label="Report time"></label>
-      <p class="hint" id="news-hint"></p>
-      <button type="button" id="news-now">Make today's report now</button>
-    </form>
-    <div id="team-box"><h2>Team</h2><div id="team"></div></div>
-    <h2>Work</h2>
-    <nav id="jobs"></nav>
-  </aside>
-  <article id="job"></article>
-</main>
-</div>
-
-<section id="dash" class="cover" hidden aria-label="Team dashboard">
-  <div class="boardhead"><h2>Team dashboard</h2><p class="hint" id="dash-since"></p><button data-close-cover>Close</button></div>
-  <div class="coverbody" id="dash-body"></div>
+<section id="intro" hidden aria-label="Introductions">
+  <div id="intro-faces"></div>
+  <div class="actions"><button id="intro-next" data-icon="next">Next person</button><button id="intro-skip">Skip</button><button class="primary" id="intro-work">Get started to work</button></div>
 </section>
+
+<section id="laptop" class="cover" hidden aria-label="Your laptop">
+  <div class="lid"><div class="glass">
+    <nav class="side" aria-label="Laptop pages">
+      <div class="owner"><span id="lap-face"></span><b>Manager</b></div>
+      <button data-page="board">Work board</button><button data-page="library">Library</button><button data-page="team">Team</button><button data-page="plan">Schedule</button><button data-page="problems">Problems</button>
+      <button class="primary" id="new-job">Give new work</button>
+    </nav>
+    <div class="pane">
+      <div class="panehead"><button id="lap-back" hidden data-icon="back">Back</button><h2 id="lap-title"></h2><p id="ai" class="hint"></p><button data-close-cover data-icon="close">Close the laptop</button></div>
+      <div class="page" id="page"></div>
+      <div class="page" id="page-library" hidden><label class="find"><span class="sr">Search the library</span><input id="lib-q" type="search" placeholder="Search inside every document"></label><div id="lib"></div></div>
+      <div class="page" id="page-plan" hidden>
+        <form class="plans" id="news">
+          <article class="plan"><i data-icon="globe"></i><h3>Daily AI news</h3><label class="check"><input type="checkbox" name="enabled"> Every day at <input type="time" name="time" required aria-label="Report time"></label><p class="hint" id="news-hint"></p><button type="button" id="news-now">Make today's report now</button></article>
+          <article class="plan"><i data-icon="calendar"></i><h3>Weekly newsletter</h3><label class="check"><input type="checkbox" name="weekly"> Every <select name="day" aria-label="Day of the week"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select></label><label>Topics<input name="topics" maxlength="300" placeholder="solar energy, robotics"></label><label>Sites you prefer<input name="sites" maxlength="200" placeholder="nature.com, bbc.com"></label></article>
+          <article class="plan"><i data-icon="helper"></i><h3>Spoken summary</h3><label class="check"><input type="checkbox" name="daily"> Every day at <input type="time" name="dailyTime" required aria-label="Summary time"></label><p class="hint">Your assistant tells you what each person did, when you are in the office.</p><button type="button" id="day-now">Tell me now</button></article>
+        </form>
+      </div>
+      <div class="page" id="page-work" hidden><article id="job"></article></div>
+    </div>
+  </div><div class="taskbar"><span class="apps"><button data-page="board" data-icon="board">Work board</button><button data-page="library" data-icon="book">Library</button><button data-page="team" data-icon="chart">Team</button><button data-page="plan" data-icon="calendar">Schedule</button><button data-page="problems" data-icon="warn">Problems</button></span><span class="clock"></span></div></div>
+  <div class="deck"><i></i></div>
+</section>
+
 <section id="computer" class="cover" hidden aria-label="Agent's computer">
-  <div class="boardhead"><span id="pc-face"></span><h2 id="pc-name"></h2><p id="pc-now" class="hint" aria-live="polite"></p><button id="pc-talk">Talk</button><button data-close-cover>Leave the computer</button></div>
-  <main><aside><h2>Work on this computer</h2><nav id="pc-files"></nav></aside></main>
+  <div class="monitor"><div class="glass">
+    <nav class="side" aria-label="Their work"><div class="owner"><span id="pc-face"></span><b id="pc-name"></b></div><div id="pc-boxes"></div><button id="pc-talk"></button></nav>
+    <div class="pane">
+      <div class="panehead"><button id="pc-back" hidden data-icon="back">Back</button><h2 id="pc-title"></h2><p id="pc-now" class="hint" aria-live="polite"></p><button data-close-cover data-icon="close">Leave the computer</button></div>
+      <div class="split"><div class="page" id="pc-files"></div><aside id="pc-side"></aside></div>
+      <div class="page" id="pc-work" hidden></div>
+    </div>
+  </div></div>
+  <div class="stand" aria-hidden="true"></div>
+  <div class="wood" aria-hidden="true">
+    <svg class="plant" viewBox="0 0 120 170"><g fill="none" stroke-linecap="round" stroke-width="13"><path d="M60 110C58 70 40 50 18 40" stroke="#4d8a57"/><path d="M60 110C62 66 78 40 100 28" stroke="#3f7a4b"/><path d="M60 110C60 60 56 34 50 10" stroke="#5c9c66"/><path d="M60 110C70 84 92 76 108 74" stroke="#5c9c66"/><path d="M60 110C48 90 28 84 10 84" stroke="#3f7a4b"/></g><path d="M34 106h52l-7 58H41z" fill="#f1ede6"/><path d="M34 106h52l-1.500 11h-49z" fill="#ddd6ca"/></svg>
+    <svg class="pens" viewBox="0 0 90 130"><g stroke-width="6" stroke-linecap="round"><path d="M34 70L26 14" stroke="#c4473a"/><path d="M45 70V6" stroke="#2f7fa8"/><path d="M56 70l9-52" stroke="#e0a63c"/></g><path d="M22 58h46v66a4 4 0 0 1-4 4H26a4 4 0 0 1-4-4z" fill="#26343c"/></svg>
+  </div>
 </section>
 
 <dialog id="job-dialog"><form method="dialog" id="job-form">
   <h2>Give new work</h2>
-  <fieldset class="tabs">
-    <legend class="sr">Type of work</legend>
-    <label><input type="radio" name="kind" value="paper" checked><span>Read a paper</span></label>
-    <label><input type="radio" name="kind" value="resume"><span>Check my resume</span></label>
-    <label><input type="radio" name="kind" value="custom"><span>Something else</span></label>
-  </fieldset>
+  <fieldset class="tabs" id="job-kind"><legend class="sr">Type of work</legend></fieldset>
+  <div id="job-team"></div>
+  <label data-for="research">Topic, in English words<input name="topic" maxlength="200" placeholder="graph neural networks for traffic"></label>
+  <label data-for="news">Your topics, or leave empty for AI news<input name="topics" maxlength="300" placeholder="solar energy, robotics"></label>
+  <label data-for="news">Sites you prefer (optional)<input name="sites" maxlength="200" placeholder="nature.com, bbc.com"></label>
+  <label data-for="news">How far back<select name="days"><option value="2">The last 2 days</option><option value="7">The last week</option></select></label>
   <label data-for="custom">What should they do?<textarea name="instructions" rows="4" placeholder="Read this text and help me understand it"></textarea></label>
-  <label data-for="custom">Who should do it?<select name="agentId"></select></label>
+  <fieldset class="faces" data-for="custom" id="job-who"><legend>Who should do it?</legend></fieldset>
   <label data-for="custom">Use a teammate's finished file<select name="from"></select></label>
   <label data-for="resume">Job description<textarea name="jobText" rows="6" placeholder="Paste the full job description"></textarea></label>
-  <label><span id="file-label"></span><input type="file" name="file" accept=".pdf,.txt,.md"></label>
-  <label>Or paste the text<textarea name="pasted" rows="4"></textarea></label>
+  <label data-for="document research paper resume custom"><span id="file-label"></span><input type="file" name="file" accept=".pdf,.txt,.md"></label>
+  <label data-for="document paper resume custom">Or paste the text<textarea name="pasted" rows="4"></textarea></label>
   <p class="error" role="alert"></p>
   <menu><button type="button" data-close>Cancel</button><button type="submit" class="primary">Start work</button></menu>
 </form></dialog>
 
 <dialog id="present-dialog"><form method="dialog" id="present-form">
-  <h2>Give a presentation</h2>
-  <label>Title<input name="title" maxlength="90" required placeholder="What will you present?"></label>
+  <h2>Who will present?</h2>
+  <fieldset class="faces" id="present-who"><legend class="sr">Who will present?</legend></fieldset>
+  <label>Title<input name="title" maxlength="90" required placeholder="Name of the presentation"></label>
   <label>Use finished work<select name="from"></select></label>
-  <label>Or write your own slides<textarea name="text" rows="7" placeholder="# First slide&#10;- One point&#10;- Another point&#10;&#10;# Second slide&#10;- One more point"></textarea></label>
+  <label id="own-slides">Or write your own slides<textarea name="text" rows="7" placeholder="# First slide&#10;- One point&#10;- Another point&#10;&#10;# Second slide&#10;- One more point"></textarea></label>
   <p class="hint">Each heading that starts with # becomes a slide. Your team joins you in the meeting room.</p>
   <p class="error" role="alert"></p>
   <menu><button type="button" data-close>Cancel</button><button type="submit" class="primary">Start presenting</button></menu>

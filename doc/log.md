@@ -22,6 +22,9 @@ Every change and new idea goes here, newest day first.
 - Newsroom team: news on my own topics, checked with the original page. Also a weekly newsletter.
 - Library: every finished document in one place, with search, topics, sources and copies marked.
 - Grace, my personal assistant: finds problems in the code, the AI model, the work and the page, and says which file and line. She also tells me what everyone did today.
+- My laptop with a new work board: drawings for every type of work, faces, progress lines and four lanes.
+- Monitors that show each person's work, a checklist for today, and a calendar.
+- Introductions at the start. Skip them, or say "get started to work" and everyone walks to their desks.
 
 ### Fixed
 
