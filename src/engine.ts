@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ask, inputBudget, type Ask } from "./llm.ts";
-import { state, save, writeFile, readFile, hasFile, type Agent, type Job, type Step } from "./store.ts";
+import { core, state, save, writeFile, readFile, hasFile, type Agent, type Job, type Step } from "./store.ts";
 import { workflows } from "./workflows.ts";
 import { logWork } from "./performance.ts";
 import { manners, say, TooMuch } from "./talk.ts";
@@ -25,6 +25,7 @@ const roleText = {
 };
 
 const running = new Set<string>();
+const log = (job: Job, text: string) => { (job.log ??= []).push({ at: new Date().toISOString(), text }); if (job.log.length > 200) job.log.shift(); };
 export const isRunning = (jobId: string) => running.has(jobId);
 const busy = new Map<string, Promise<unknown>>();
 const load = new Map<string, number>();
@@ -33,8 +34,8 @@ export const isBusy = (agentId: string) => (load.get(agentId) ?? 0) > 0;
 function assign(step: Step): Agent {
   const same = state.agents.find((a) => a.id === step.agentId);
   if (same) return same;
-  const matching = state.agents.filter((a) => a.role === step.role);
-  const pool = matching.length ? matching : state.agents;
+  const matching = core().filter((a) => a.role === step.role);
+  const pool = matching.length ? matching : core();
   return pool.reduce((best, a) => ((load.get(a.id) ?? 0) < (load.get(best.id) ?? 0) ? a : best));
 }
 
@@ -43,7 +44,7 @@ export function createJob(input: Pick<Job, "kind" | "title"> & Partial<Job>, age
     ...input,
     id: randomUUID().slice(0, 8),
     createdAt: new Date().toISOString(),
-    steps: workflows[input.kind].map(({ run: _run, ...s }) => ({ ...s, agentId, status: "waiting", notes: [], feedback: [] })),
+    log: [], steps: workflows[input.kind].map(({ run: _run, agent, ...s }) => ({ ...s, agentId: agent ?? agentId, status: "waiting", notes: [], feedback: [] })),
   };
   state.jobs.unshift(job);
   return job;
@@ -63,6 +64,10 @@ export async function runJob(job: Job, from = 0): Promise<void> {
       const agent = assign(step);
       if (i === from) say(agent.id, step.feedback.length ? "Thank you for the feedback. I will improve it now." : `Thank you. I will start on ${job.title} now.`);
       step.agentId = agent.id; step.agentName = agent.name;
+      const before = job.steps[i - 1];
+      // In a department, the work goes from desk to desk, and you can hear it.
+      if (i > from && agent.room && before?.agentName) say(before.agentId!, `${agent.name}, my part is ready. ${step.title} is next.`);
+      log(job, `${agent.name} started: ${step.title}`);
       load.set(agent.id, (load.get(agent.id) ?? 0) + 1);
       const turn = (busy.get(agent.id) ?? Promise.resolve()).then(() => runStep(job, step, i, agent));
       busy.set(agent.id, turn.catch(() => {}));
@@ -76,6 +81,7 @@ export async function runJob(job: Job, from = 0): Promise<void> {
       step.status = "failed";
       step.error = err instanceof Error ? err.message : String(err);
       step.tooMuch = err instanceof TooMuch;
+      log(job, `${step.agentName ?? "The team"} stopped: ${step.error}`);
       if (step.agentId) logWork({ agentId: step.agentId, title: job.title, task: `${job.kind}: ${step.title}`, result: step.tooMuch ? "tooMuch" : "failed", seconds: workedSeconds(step) });
       if (step.agentId) say(step.agentId, step.tooMuch ? step.error : `I'm sorry, I could not finish ${job.title}. ${step.error}`);
     }
@@ -141,7 +147,8 @@ async function runStep(job: Job, step: Step, index: number, agent: Agent) {
   };
   const result = await workflows[job.kind][index]!.run(desk);
   desk.write(step.output, result);
-  step.status = "done";
+  step.status = "done"; step.doneAt = new Date().toISOString();
+  log(job, `${agent.name} finished: ${step.title} (${workedSeconds(step) ?? 0} seconds)`);
   logWork({ agentId: agent.id, title: job.title, task: `${job.kind}: ${step.title}`, result: "done", seconds: workedSeconds(step) });
   save();
 }

@@ -4,9 +4,11 @@ import { inputBudget, provider } from "./llm.ts";
 import { TooMuch } from "./talk.ts";
 import type { Desk } from "./engine.ts";
 import { filePath, type Job, type Role } from "./store.ts";
+import { convert, summarise, verify } from "./documents.ts";
+import { abstracts, findPapers, review } from "./research.ts";
 import { collectNews, pickNews, writeNews } from "./news.ts";
 
-interface Work { title: string; role: Role; output: string; automatic?: boolean; run(desk: Desk): Promise<string> }
+interface Work { title: string; role: Role; output: string; automatic?: boolean; /** Department staff who always does this step. */ agent?: string; run(desk: Desk): Promise<string> }
 
 /** A local model needs roughly 15 seconds per page, so long papers are declined politely. */
 const maxLocalPages = 30, lightPages = 10;
@@ -134,9 +136,19 @@ export const workflows: Record<Job["kind"], Work[]> = {
     },
   ],
   news: [
-    { title: "Collect AI news", role: "researcher", output: "stories.md", automatic: true, run: collectNews },
-    { title: "Pick what matters", role: "reviewer", output: "picks.md", run: pickNews },
-    { title: "Write the daily report", role: "planner", output: "report.md", run: writeNews },
+    { title: "Collect the news", role: "researcher", agent: "n1", output: "stories.md", automatic: true, run: collectNews },
+    { title: "Pick and check", role: "reviewer", agent: "n2", output: "picks.md", run: pickNews },
+    { title: "Write the newsletter", role: "planner", agent: "n3", output: "report.md", run: writeNews },
+  ],
+  document: [
+    { title: "Convert to markdown", role: "researcher", agent: "d1", output: "document.md", automatic: true, run: convert },
+    { title: "Summarise each section", role: "planner", agent: "d2", output: "sections.md", run: summarise },
+    { title: "Check and make the report", role: "reviewer", agent: "d3", output: "report.md", run: verify },
+  ],
+  research: [
+    { title: "Find papers", role: "researcher", agent: "r1", output: "papers.md", automatic: true, run: findPapers },
+    { title: "Analyse the abstracts", role: "researcher", agent: "r2", output: "abstracts.md", run: abstracts },
+    { title: "Write the literature review", role: "planner", agent: "r3", output: "report.md", run: review },
   ],
   custom: [
     {

@@ -9,7 +9,7 @@ export interface Story {
   title: string; url: string; source: string; date: string; topic: string;
   text: string; what?: string; why?: string;
 }
-export interface Report { date: string; intro: string; stories: Story[] }
+export interface Report { title?: string; date: string; intro: string; stories: Story[] }
 
 const gnews = (q: string) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
 /** To add a source, add a line here. "max" stops one source from filling the list. */
@@ -100,7 +100,38 @@ async function readAnthropic(): Promise<Story[]> {
 
 const key = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").slice(0, 8).join(" ");
 
+/** News about your own topics. Bing's feed gives the address of the original article. */
+async function collectTopics(desk: Desk): Promise<string> {
+  const topics = desk.job.topics!.split(/[,\n]/).map((t) => t.trim()).filter(Boolean).slice(0, 5), days = desk.job.days ?? 2, found: Story[] = [], seen = new Set<string>();
+  const sites = (desk.job.sites ?? "").split(/[,\s]+/).map((s) => s.replace(/^https?:\/\/|\/.*$/g, "")).filter((s) => /^[\w-]+(\.[\w-]+)+$/.test(s)).slice(0, 4);
+  for (const [i, topic] of topics.entries()) {
+    desk.progress(`Topic ${i + 1} of ${topics.length}`);
+    const words = topic.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [topic.toLowerCase()];
+    const searches = [topic, ...sites.map((s) => `${topic} site:${s}`)];
+    const results = await Promise.allSettled(searches.map(async (q) => list<any>(parser.parse(await (await get(`https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss`)).text()).rss?.channel?.item)));
+    results.forEach((r, n) => { if (r.status === "rejected") desk.note(`Could not search "${searches[n]}": ${r.reason?.message ?? r.reason}`); });
+    const items = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+    for (const it of items) {
+      const link = decode(str(it.link)); let url = ""; try { url = new URL(link).searchParams.get("url") ?? link; } catch { continue; }
+      const title = clean(str(it.title)), text = clean(str(it.description)), about = `${title} ${text}`.toLowerCase();
+      if (!/^https?:\/\//.test(url) || seen.has(url) || seen.has(key(title)) || !(Date.now() - Date.parse(str(it.pubDate)) < days * 86400_000) || !words.some((w) => about.includes(w))) continue;
+      seen.add(url).add(key(title)); found.push({ title, url, source: clean(str(it["News:Source"])) || new URL(url).hostname, date: str(it.pubDate), topic, text });
+    }
+  }
+  if (!found.length) throw new Error(`I found no news about ${topics.join(", ")} in the last ${days} days.`);
+  desk.write("stories.json", JSON.stringify(found));
+  return `Found ${found.length} stories.\n\n${found.map((s, i) => `${i + 1}. [${s.title}](${s.url}) (${s.source}, ${s.topic}, ${new Date(s.date).toLocaleDateString("en-US", { month: "short", day: "numeric" })})`).join("\n")}`;
+}
+/** The original page must be open to us and talk about the same thing, otherwise the story is marked. */
+async function checkSource(s: Story): Promise<boolean> {
+  const full = await articleText(s.url).catch(() => ""), words = s.title.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [];
+  if (full.length < 300) return false;
+  if (full.length > s.text.length) s.text = full;
+  return words.filter((w) => full.toLowerCase().includes(w)).length >= words.length * 0.4;
+}
+
 export async function collectNews(desk: Desk): Promise<string> {
+  if (desk.job.topics) return collectTopics(desk);
   desk.progress("Checking news sites");
   const tasks = [
     ...feeds.map((f) => ({ name: f.source, max: f.max, load: () => readFeed(f) })),
@@ -142,19 +173,22 @@ export async function pickNews(desk: Desk): Promise<string> {
   const stories: Story[] = JSON.parse(desk.read("stories.json"));
   const count = Math.min(desk.job.light ? 4 : maxStories, stories.length);
   const answer = await desk.ask(
-    `Pick the ${count} most important stories for someone following AI, deep learning, transformers, OpenAI and Anthropic. Prefer new models, research results and big company news. Cover different topics. Skip ads, opinion and duplicates of the same event. Return their numbers, most important first.\n\n${material(stories.map((s, i) => `${i + 1}. [${s.topic}] ${s.title} (${s.source})`).join("\n"))}`,
+    `Pick the ${count} most important stories for someone following ${desk.job.topics ?? "AI, deep learning, transformers, OpenAI and Anthropic"}. ${desk.job.topics ? "" : "Prefer new models, research results and big company news."} Cover different topics. Skip ads, opinion and duplicates of the same event. Return their numbers, most important first.\n\n${material(stories.map((s, i) => `${i + 1}. [${s.topic}] ${s.title} (${s.source})`).join("\n"))}`,
     { schema: { type: "object", properties: { picks: { type: "array", items: { type: "integer" } } }, required: ["picks"], additionalProperties: false } },
   );
   const wanted = [...new Set<number>(JSON.parse(answer).picks)].map((n) => stories[n - 1]).filter((s) => s !== undefined);
   // The AI's order comes first. Then code guarantees every main topic is covered and none takes over.
   const ranked = [...new Set([...wanted, ...stories])];
-  const picks = ["Anthropic", "OpenAI", "Research"].map((t) => ranked.find((s) => s.topic === t)).filter((s) => s !== undefined);
+  const picks = (desk.job.topics ? [...new Set(stories.map((s) => s.topic))] : ["Anthropic", "OpenAI", "Research"]).map((t) => ranked.find((s) => s.topic === t)).filter((s) => s !== undefined);
   for (const s of ranked) {
     if (picks.length < count && !picks.includes(s) && picks.filter((p) => p.topic === s.topic).length < (topicMax[s.topic] ?? 3)) picks.push(s);
   }
   picks.sort((a, b) => ranked.indexOf(a) - ranked.indexOf(b));
+  desk.progress("Checking the original sources");
+  const ok = await Promise.all(picks.map((s) => (s.url.includes("news.google.com") ? false : checkSource(s)))), sure = ok.filter(Boolean).length;
+  desk.note(`Compared ${sure} of ${picks.length} stories with their original page. The others could not be opened, so please check them yourself.`);
   desk.write("picks.json", JSON.stringify(picks));
-  return `Picked ${picks.length} of ${stories.length} stories.\n\n${picks.map((s, i) => `${i + 1}. **${s.topic}:** [${s.title}](${s.url}) (${s.source})`).join("\n")}`;
+  return `Picked ${picks.length} of ${stories.length} stories.\n\n${picks.map((s, i) => `${i + 1}. **${s.topic}:** [${s.title}](${s.url}) (${s.source})${ok[i] ? ", checked with the original" : ""}`).join("\n")}`;
 }
 
 const material = (text: string) => `<material>\n${text}\n</material>`;
@@ -189,7 +223,7 @@ export async function writeNews(desk: Desk): Promise<string> {
     }
     if (s.text.length < 80) continue; // Headline only: better to say nothing than to guess.
     const answer = await desk.ask(
-      `Write about this one news story, using only the text below.\n"what": what happened, in 2 short sentences.\n"why": why it matters to someone learning AI, in 1 short sentence.\nPlain text, no markdown.\n\n${material(`${s.title}\n\n${s.text}`)}`,
+      `Write about this one news story, using only the text below.\n"what": what happened, in 2 short sentences.\n"why": ${desk.job.topics ? `why it matters for ${s.topic}` : "why it matters to someone learning AI"}, in 1 short sentence.\nPlain text, no markdown.\n\n${material(`${s.title}\n\n${s.text}`)}`,
       { schema: { type: "object", properties: { what: { type: "string" }, why: { type: "string" } }, required: ["what", "why"], additionalProperties: false } },
     );
     ({ what: s.what, why: s.why } = JSON.parse(answer));
@@ -199,11 +233,11 @@ export async function writeNews(desk: Desk): Promise<string> {
 
   // Built from the real headlines, because small models mix up separate stories in a summary.
   const intro = `Top stories today: ${[...stories].sort((a, b) => Number(!a.what) - Number(!b.what)).slice(0, 3).map((s) => s.title.replace(/[.\s]+$/, "")).join("; ")}.`;
-  const order = ["Anthropic", "OpenAI", "Research", "AI industry"];
+  const order = desk.job.topics ? [...new Set(stories.map((s) => s.topic))] : ["Anthropic", "OpenAI", "Research", "AI industry"];
   stories.sort((a, b) => order.indexOf(a.topic) - order.indexOf(b.topic) || Number(!a.what) - Number(!b.what));
   const report: Report = {
     date: new Date(desk.job.createdAt).toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" }),
-    intro, stories,
+    intro, stories, title: desk.job.topics ? desk.job.title.replace(/, \d{4}-\d\d-\d\d$/, "") : undefined,
   };
   desk.progress("Making the PDF and QR codes");
   const { pdf, left } = await renderPdf(report);
@@ -211,5 +245,5 @@ export async function writeNews(desk: Desk): Promise<string> {
   desk.write("report.json", JSON.stringify(report));
   desk.write("report.pdf", pdf);
   state.reported = [...new Set([...state.reported, ...stories.map((s) => s.url)])].slice(-600);
-  return `# AI news, ${report.date}\n\n${report.intro}\n\n${stories.map((s) => `### ${s.title}\n\n**${s.topic}** · ${s.source}\n\n${s.what ?? "Headline only. Open the link for the full story."}${s.why ? `\n\n**Why it matters:** ${s.why}` : ""}\n\n[Read more](${s.url})`).join("\n\n")}`;
+  return `# ${report.title ?? "AI news"}, ${report.date}\n\n${report.intro}\n\n${stories.map((s) => `### ${s.title}\n\n**${s.topic}** · ${s.source}\n\n${s.what ?? "Headline only. Open the link for the full story."}${s.why ? `\n\n**Why it matters:** ${s.why}` : ""}\n\n[Read more](${s.url})`).join("\n\n")}`;
 }

@@ -17,6 +17,10 @@ Every change and new idea goes here, newest day first.
 - Chairs that people pull back, sit on, and move closer to the table.
 - Breaks: take a book and read it, make coffee, or look at a picture.
 - Twelve new faces, so nobody looks the same.
+- Documents team: turns a PDF into clean text, summarises every section, checks each point with the original, and makes a PDF.
+- Research team: finds papers, notes the abstracts, and writes a literature review with real references. Tables open in Google Sheets.
+- Newsroom team: news on my own topics, checked with the original page. Also a weekly newsletter.
+- Library: every finished document in one place, with search, topics, sources and copies marked.
 
 ### Fixed
 

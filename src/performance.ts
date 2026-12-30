@@ -1,4 +1,4 @@
-import { state, type Step, type Work } from "./store.ts";
+import { nameFor, state, type Step, type Work } from "./store.ts";
 
 const STUCK_AFTER = 180; // seconds without any sign of progress
 const secondsSince = (time: number | undefined) => (time ? Math.round((Date.now() - time) / 1000) : 0);
@@ -16,7 +16,7 @@ function usualTime(task: string) {
   return times.length >= 3 ? average(times) : undefined;
 }
 
-function now(agentId: string): { state: "working" | "waiting" | "slow" | "stuck" | "needs" | "free"; text: string } {
+export function now(agentId: string): { state: "working" | "waiting" | "slow" | "stuck" | "needs" | "free"; text: string } {
   const mine: { step: Step; title: string; task: string }[] = state.jobs.flatMap((j) => j.steps.filter((s) => s.agentId === agentId).map((step) => ({ step, title: j.title, task: `${j.kind}: ${step.title}` })));
   const live = mine.find((x) => x.step.status === "working");
   if (live) {
@@ -46,10 +46,10 @@ export function teamReport() {
       : sentBack / Math.max(1, done.length) > 0.34 ? "Often needs changes"
       : slow / Math.max(1, done.length) > 0.34 ? "Often slower than usual"
       : "Working well";
-    return { id: a.id, now: now(a.id), verdict, finished: done.length, averageSeconds: average(done.map((w) => w.seconds ?? 0)), failed, tooMuch: count("tooMuch"), sentBack, approved: count("approved"), appreciated: count("appreciated"), last: work.at(-1)?.at };
+    return { id: a.id, room: a.room, now: now(a.id), verdict, finished: done.length, averageSeconds: average(done.map((w) => w.seconds ?? 0)), failed, tooMuch: count("tooMuch"), sentBack, approved: count("approved"), appreciated: count("appreciated"), last: work.at(-1)?.at };
   });
   const day = (d: Date) => d.toLocaleDateString("en-CA");
   const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return d; })
     .map((d) => ({ day: day(d), finished: state.work.filter((w) => w.result === "done" && day(new Date(w.at)) === day(d)).length }));
-  return { agents, days, since: state.work[0]?.at, recent: state.work.slice(-6).reverse().map((w) => ({ ...w, name: state.agents.find((a) => a.id === w.agentId)?.name ?? "Former agent" })) };
+  return { agents, days, since: state.work[0]?.at, recent: state.work.slice(-6).reverse().map((w) => ({ ...w, name: nameFor(w.agentId) ?? "Former agent" })) };
 }
