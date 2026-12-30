@@ -1,6 +1,6 @@
 # The office tour: script
 
-The film is linked at the top of the main README. It is 1 minute and 34 seconds long.
+The film is 1 minute and 34 seconds long.
 
 Shimu, the CEO, walks through the office. Each leader stands up, welcomes her and explains the work in their own way. The camera shows each person when their name is said.
 
