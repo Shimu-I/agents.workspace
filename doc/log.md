@@ -2,6 +2,77 @@
 
 Every change and new idea goes here, newest day first.
 
+## 2026-12-30, fourth part
+
+### Ideas
+
+- Every department has its own colour and a clear order of people, with a leader.
+- Click a person to see who they are and what they work on.
+- A group chat for each room instead of the bar at the top, and a common group where everyone talks freely.
+- Accept a talk in the chat, and we both walk to the meeting room.
+- Say "stop" and "continue", and nothing is lost.
+- Say "send that to me", and the team sends a PDF.
+- A key for every movement.
+- Call a meeting with everyone, a department, or only some people, in a room that is big enough.
+- An activity page: what I did, what each person did, and what each team did.
+- Two videos: a short one that shows the idea, and a full presentation with a voice.
+
+### Built
+
+- Name boxes in the colour of the department, with the level. Leaders have a gold border.
+- Info window: name, level, the team in order, work now and latest work.
+- Leaders greet me when I enter and tell me how the work is going. Their monitor has the work of the whole room.
+- Six chats on the left side. New work, finished work, problems and my decisions appear there.
+- The common group: people share real concerns, and a colleague answers. "Any concerns?" asks everyone.
+- One-to-one talks in the meeting room.
+- "Stop" pauses the speaker at that word. "Continue" goes on from there. Also with key Z or the yellow button.
+- "Send that to me": the team makes one PDF, puts it on my laptop under From my team, and emails a copy when email is set up.
+- Keys for everything, and a help window with "?".
+- A click on my own chair makes me stand up.
+- Choose who comes to a meeting, or say "call a meeting with Research". A mix of teams and people works too.
+- The meeting room now has a longer table and 17 seats instead of 6.
+- Activity page on the laptop, with a filter for each team and person. It is saved in `data/activity.jsonl`.
+- A guide for the CEO, a study guide, all decisions, and all problems with their fixes.
+
+### Fixed
+
+- People overlapped with the chair they pulled out. Nobody held the chair while they walked around it, so it slid back into them. Now it stays, they stand in front of it, turn, and sit down with their feet in one place.
+- Answers in a chat were sometimes written to the wrong person.
+- A talk could follow me to another room.
+- Looking through my own eyes while sitting showed the wall behind me.
+- After leaving a talk with Esc, the keys did not work until I clicked the office.
+
+## 2026-12-30, third part
+
+### Ideas
+
+- Click a room's sign to walk in, and its door to walk out.
+- A private library with my own books and ideas. The agents can learn from it.
+- People type on their keyboards while they work.
+- I walk to someone's desk to see their screen, and the office stays visible around it.
+- Nobody walks through things or people. I always go first.
+- Only I decide when it is break time.
+
+### Built
+
+- Private library: a `library` folder with four sections. Every file is a book, with a summary, what we can learn, and more detail when I ask. The folder never goes to GitHub.
+- Agents look in the library when a task or a question fits a book, and say which book they used.
+- Typing at the desk, with moving fingers and text that appears on the monitor.
+- Signs and glass doors that you can click.
+- The laptop and monitors open in a window inside the office. The menu and side buttons stay.
+- Walking manners: one person waits, the other passes. People step aside for me.
+- Break time on the Schedule page: a daily time, or start and end it now. At other times everyone works at their desk.
+- A new README, a video, a licence, and a guide to make this project yourself.
+
+### Fixed
+
+- Getting stuck in corners. My character could walk closer to a wall than the keys allowed, so every key was refused. Now you slide along walls and around corners.
+- Clicking a sofa in my office opened someone's work. The sofa was mixed up with my assistant's screen, because both had "no desk number". Now you sit.
+- "Walk out" appeared at the entrance of a room, and the floor arrow was hidden. The click area covered the whole opening. Now only the door, the sign and the space above count.
+- People walked through a sofa and its table. The gap was seen as closed, so they went straight. All routes between seats are now checked.
+- The office was slow. The whole building was drawn all the time. Now only the part you can see is drawn.
+- Cards on the work board were cut off in the smaller laptop.
+
 ## 2026-12-30, second part
 
 ### Ideas

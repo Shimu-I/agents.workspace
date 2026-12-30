@@ -2,17 +2,24 @@
 
 ## Working now
 
-- [x] Three agents, and up to five
+- [x] 13 agents in five teams, with leaders, and a personal assistant
 - [x] Papers and PDFs: Markdown, summary, simple explanation
 - [x] Resume and job description review
 - [x] Daily AI news report with QR codes
 - [x] Free-form tasks and shared files
 - [x] Feedback, retry and lighter versions
-- [x] 3D office with three rooms and an entrance
+- [x] 3D office with nine places, clickable doors and signs
 - [x] Voice both ways, subtitles, saved conversations
-- [x] Meetings with raised hands, and notes written afterwards
+- [x] Meetings with the people I choose, raised hands, and notes written afterwards
+- [x] Stop and continue at the exact word
+- [x] "Send that to me": a PDF on my laptop
+- [x] Activity page
+- [x] Keys for every movement
 - [x] My own character: walk, sit, talk, present
-- [x] Notification bar, dashboard and full-screen computers
+- [x] Group chats, concerns, dashboard, laptop and monitors
+- [x] Documents, Research, Newsroom and Library teams, and a personal assistant
+- [x] Private library that agents learn from
+- [x] Walking manners and a break time that I set
 - [x] Appreciation
 
 ## Built, but not tested yet

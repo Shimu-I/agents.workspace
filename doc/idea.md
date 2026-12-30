@@ -22,8 +22,16 @@ I wanted a workspace where a few agents sit at their own desks with their own co
 - In a meeting they raise a hand and wait for my permission.
 - When I appreciate their work, they are happy and thankful.
 
+## A library that knows me
+
+I keep my own books, notes, past work, plans and ideas in one private place. The agents go there to learn, so their work fits me better. Every book opens with a short summary first, and more detail only when I want it.
+
+## Calm and real
+
+People work at their desks and do not walk around without a reason. They go to the cafe or the library in the break that I set. They wait for each other in a doorway, and I always go first.
+
 ## How it should look
 
-A real 3D office that I walk through, not a flat 2D picture. It has an entrance, an office room, a meeting room and a break room. The employees look like human office workers in one team uniform. I have a character too, so I can walk, sit and present like everyone else.
+A real 3D office that I walk through, not a flat 2D picture. It has an entrance, my own office, a team office, a meeting room, a cafe, a library and rooms for each department. The employees look like human office workers in one team uniform. I have a character too, so I can walk, sit and present like everyone else.
 
 Words are fine, but pictures come first: faces, progress rings and charts instead of plain text.

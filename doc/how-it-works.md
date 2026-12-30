@@ -13,6 +13,7 @@ Small server on this computer
         +-- News websites (feeds)
         +-- Email (optional)
         +-- data/ folder (work, files, conversations)
+        +-- library/ folder (your own books and ideas)
 ```
 
 ## A job, step by step
@@ -38,6 +39,22 @@ Starting work from a conversation always needs your yes.
 2. Your team walks to the meeting room, and your character stands next to the screen.
 3. When you finish, the team raises hands with questions and comments. They have read your slides.
 
+## The library
+
+1. Put a file in one of the four folders in `library/`, or add it on the laptop.
+2. Rose reads it when nobody else needs the AI, and writes a short summary.
+3. For a task or a question, code looks for the parts of your books that share the most important words. If nothing fits well, no book is used.
+4. The agent gets those parts together with the task, and the result says which books were used.
+
+With Claude as the AI model, a book is read only when you open it or a task uses it, because its text then leaves the computer.
+
+## Walking
+
+- A map of small squares marks walls and furniture. The app finds the shortest free way.
+- When two people meet, one waits or walks around. In a narrow place, one steps aside.
+- You always go first.
+- People leave their desks only for a break, a meeting, or when you call them.
+
 ## The dashboard
 
 Every finished, failed, approved or returned task is written down with the time it took. The dashboard only counts these records, and the AI does not estimate anything. Time spent waiting for the AI model is not counted against an agent.
@@ -60,4 +77,4 @@ A small AI model can say wrong things, so some rules do not depend on it:
 
 ## Privacy
 
-The server accepts connections only from this computer. Work and conversations stay in `data/`, and passwords stay in `.env`. Neither goes to GitHub.
+The server accepts connections only from this computer. Work and conversations stay in `data/`, your books stay in `library/`, and passwords stay in `.env`. None of them goes to GitHub.
