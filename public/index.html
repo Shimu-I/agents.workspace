@@ -14,9 +14,15 @@
   <nav aria-label="Rooms">
     <button data-room="entrance" data-icon="door">Entrance</button><button data-room="mine" data-icon="chair">My office</button><button data-room="office" data-icon="desk">Team office</button><button data-room="meeting" data-icon="screen">Meeting room</button><button data-room="rest" data-icon="cup">Cafe</button><button data-room="library" data-icon="book">Library</button><button data-room="research" data-icon="search">Research</button><button data-room="document" data-icon="file">Documents</button><button data-room="news" data-icon="globe">Newsroom</button>
   </nav>
-  <div class="actions"><button id="meeting-toggle" data-icon="people">Call a meeting</button><button id="mute" aria-pressed="false" data-icon="sound">Mute voices</button><button id="history-open" data-icon="history">History</button><button id="pa-open" data-icon="helper">Talk to your assistant</button><button class="primary" id="board-open" data-icon="laptop">My laptop</button></div>
-  <section id="notices" aria-label="Notifications" aria-live="polite" hidden></section>
+  <div class="actions"><button id="meeting-toggle" data-icon="people">Call a meeting</button><button id="mute" aria-pressed="false" data-icon="sound">Mute voices</button><button id="keys-open" data-icon="keys">Keys and commands</button><button id="history-open" data-icon="history">History</button><button id="pa-open" data-icon="helper">Talk to your assistant</button><button class="primary" id="board-open" data-icon="laptop">My laptop</button></div>
 </header>
+<section id="chat" hidden aria-label="Team chats">
+  <nav id="chat-rail" aria-label="Chat rooms"></nav>
+  <div class="talkpane"><div class="chathead" id="chat-head"></div><button class="pic" id="chat-close" data-icon="close">Close the chats</button>
+    <div id="chat-posts" role="log" aria-live="polite"></div>
+    <form id="chat-form"><input name="text" autocomplete="off" maxlength="1000" aria-label="Your message" placeholder="Write to the team"><button class="primary" data-icon="send">Send</button></form></div>
+</section>
+<section id="person" hidden aria-label="About this person"></section>
 <div id="hint" hidden></div>
 <div id="tip" hidden></div>
 <section id="room" hidden aria-label="Call your team to your office"></section>
@@ -36,7 +42,7 @@
   <button type="button" id="talk-end" data-icon="close">Leave</button>
 </form>
 <div id="proposal" hidden><p></p><div class="actions"><button class="primary" id="proposal-yes">Yes, start</button><button id="proposal-no">No</button></div></div>
-<div id="me" role="group" aria-label="Your character" hidden><button id="sit" data-icon="chair">Sit down</button><button id="present-open" data-icon="screen">Present</button><button id="view" data-icon="eye">Look through my eyes</button></div>
+<div id="me" role="group" aria-label="Your character" hidden><button id="stop" data-icon="pause" hidden>Stop at this word</button><button id="chat-open" data-icon="chat">Team chats</button><button id="sit" data-icon="chair">Sit down</button><button id="present-open" data-icon="screen">Present</button><button id="view" data-icon="eye">Look through my eyes</button></div>
 <div id="slides" hidden role="group" aria-label="Your presentation"><span id="slide-who"></span><button id="slide-back" data-icon="back">Back</button><b id="slide-count"></b><button class="primary" id="slide-next" data-icon="next">Next slide</button><button id="slide-end" data-icon="close">End presentation</button></div>
 <div id="hands" hidden role="group" aria-label="Who may speak?"></div>
 <section id="welcome">
@@ -44,9 +50,9 @@
   <ul class="keys">
     <li><i data-icon="walk"></i><span><b>Double-click the floor</b> to walk, or use W A S D</span></li>
     <li><i data-icon="turn"></i><span><b>Mouse wheel</b> turns the arrow. Drag to look around</span></li>
-    <li><i data-icon="chair"></i><span><b>Click a chair</b> to sit</span></li>
+    <li><i data-icon="chair"></i><span><b>Click a chair</b> to sit. Click it again to stand up</span></li>
     <li><i data-icon="screen"></i><span><b>Click the big screen</b> to present</span></li>
-    <li><i data-icon="chat"></i><span><b>Click a person</b> to talk</span></li>
+    <li><i data-icon="chat"></i><span><b>Click a person</b> to see who they are and what they do</span></li>
     <li><i data-icon="heart"></i><span><b>Double-click a head</b> to say well done</span></li>
   </ul>
   <button class="primary" id="enter">Meet your team</button>
@@ -62,7 +68,7 @@
   <div class="lid"><div class="glass">
     <nav class="side" aria-label="Laptop pages">
       <div class="owner"><span id="lap-face"></span><b>Manager</b></div>
-      <button data-page="board">Work board</button><button data-page="library">Library</button><button data-page="team">Team</button><button data-page="plan">Schedule</button><button data-page="problems">Problems</button>
+      <button data-page="board">Work board</button><button data-page="inbox">From my team</button><button data-page="library">Library</button><button data-page="team">Team</button><button data-page="plan">Schedule</button><button data-page="problems">Problems</button>
       <button class="primary" id="new-job">Give new work</button>
     </nav>
     <div class="pane">
@@ -79,7 +85,7 @@
       </div>
       <div class="page" id="page-work" hidden><article id="job"></article></div>
     </div>
-  </div><div class="taskbar"><span class="apps"><button data-page="board" data-icon="board">Work board</button><button data-page="library" data-icon="book">Library</button><button data-page="team" data-icon="chart">Team</button><button data-page="plan" data-icon="calendar">Schedule</button><button data-page="problems" data-icon="warn">Problems</button></span><span class="clock"></span></div></div>
+  </div><div class="taskbar"><span class="apps"><button data-page="board" data-icon="board">Work board</button><button data-page="inbox" data-icon="inbox">From my team</button><button data-page="library" data-icon="book">Library</button><button data-page="team" data-icon="chart">Team</button><button data-page="plan" data-icon="calendar">Schedule</button><button data-page="problems" data-icon="warn">Problems</button></span><span class="clock"></span></div></div>
   <div class="deck"><i></i></div>
 </section>
 
@@ -124,6 +130,7 @@
   <menu><button type="button" data-close>Cancel</button><button type="submit" class="primary">Start presenting</button></menu>
 </form></dialog>
 
+<dialog id="keys-dialog"><form method="dialog"><h2>Keys and commands</h2><div id="keys-list"></div><menu><button class="primary">Close</button></menu></form></dialog>
 <dialog id="history-dialog"><form method="dialog"><h2>What was said</h2><div id="history-lines"></div><menu><button class="primary">Close</button></menu></form></dialog>
 
 <dialog id="agent-dialog"><form method="dialog" id="agent-form">
